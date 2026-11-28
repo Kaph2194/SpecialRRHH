@@ -124,6 +124,9 @@
 .vz-chip.c-green { background: rgba(22,163,74,.10); color: #15803d; }
 .vz-chip.c-blue { background: rgba(37,99,235,.10); color: #1d4ed8; }
 .vz-chip.c-purple { background: rgba(124,58,237,.10); color: #6d28d9; }
+.vz-chip.c-orange { background: rgba(234,88,12,.12); color: #c2410c; }
+.vz-chip.c-teal { background: rgba(13,148,136,.12); color: #0f766e; }
+.vz-chip.c-slate { background: rgba(100,116,139,.14); color: #475569; }
 .vz-card-actions { display: flex; gap: 4px; margin-top: 8px; justify-content: flex-end; }
 .vz-card-actions .btn { padding: 3px 8px; font-size: 11px; }
 .vz-col-empty { font-size: 11px; color: var(--text-muted); text-align: center; padding: 16px 6px; border: 1px dashed var(--vz-line); border-radius: 8px; }

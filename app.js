@@ -1299,7 +1299,7 @@ function setActiveNav(view) {
 
 // ─── VIEW MANAGEMENT ──────────────────────────────────────
 const VIEW_TITLES = {
-  delegaciones: ['Tareas de Gerencia', 'Tareas delegadas a tu área · seguimiento y cumplimiento'],
+  delegaciones: ['Comité de Líderes', 'Compromisos, reuniones del comité y tareas delegadas'],
   dashboard: ['Dashboard Principal', 'Resumen General · Special Car'],
   pesv: ['PESV · Seguridad Vial', 'Plan Estratégico de Seguridad Vial · Resolución 40595 de 2022'],
   biblioteca: ['Procesos y KPI por área', 'Sistema de gestión: documentos e indicadores de cada área'],
@@ -1393,7 +1393,7 @@ function showView(viewId) {
   else if (viewId === 'incapacidades-admin') { renderIncapAdmin(); setupIncapActions(actions); }
   else if (viewId === 'portal') { renderPortal('perfil'); }
   else if (viewId === 'gerencia') { renderGerencia(typeof renderGerenciaAreas === 'function' ? 'areas' : 'resumen'); }
-  else if (viewId === 'delegaciones') { if (typeof renderDelegaciones === 'function') renderDelegaciones(); }
+  else if (viewId === 'delegaciones') { if (typeof renderComite === 'function') renderComite(); else if (typeof renderDelegaciones === 'function') renderDelegaciones(); }
   else if (viewId === 'areas') { renderAreas(); }
   else if (viewId === 'perfiles-cargo')    { renderPerfilesCargo(); }
   else if (viewId === 'novedades-diarias') { renderNovedadesDiarias(); }

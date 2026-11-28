@@ -152,6 +152,16 @@ async function abrirNotificacion(id) {
   if (panel) panel.style.display = 'none';
   if (!n.leida) marcarLeida([n.id]);
   if (n.ref_tabla === 'pesv' && typeof showView === 'function') { showView('pesv'); return; }
+  if ((n.ref_tabla === 'comite_compromisos' || n.ref_tabla === 'comites') && typeof showView === 'function') {
+    showView('delegaciones');
+    setTimeout(async () => {
+      if (typeof CM === 'undefined') return;
+      for (let i = 0; i < 20 && CM.ok === null; i++) await new Promise(r => setTimeout(r, 250));
+      if (n.ref_tabla === 'comites' && typeof cmVerComite === 'function') cmVerComite(n.ref_id);
+      else if (typeof cmVer === 'function') cmVer(n.ref_id);
+    }, 300);
+    return;
+  }
   if (n.ref_tabla === 'delegaciones' && typeof showView === 'function') {
     if (['gerencia', 'superadmin'].includes(SC.user?.role)) showView('gerencia'); else showView('delegaciones');
     if (n.ref_id && typeof gdVerDelegacion === 'function') setTimeout(() => gdVerDelegacion(n.ref_id), 700);
