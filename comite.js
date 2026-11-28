@@ -226,6 +226,7 @@ function cmAcciones(c) {
     if (cmAbierto(c) && c.estado !== 'retrasado') a += `<button class="btn btn-ghost btn-sm" title="Retrasado" onclick="cmCambiarEstado('${c.id}','retrasado')">⏰</button>`;
     a += `<button class="btn btn-ghost btn-sm" title="Reagendar (nueva fecha)" onclick="cmCambiarEstado('${c.id}','reagendado')">📅</button>`;
     if (c.estado !== 'incumplido') a += `<button class="btn btn-ghost btn-sm" title="Incumplido" onclick="cmCambiarEstado('${c.id}','incumplido')">❌</button>`;
+    a += `<button class="btn btn-ghost btn-sm" title="Eliminar compromiso" onclick="cmEliminar('${c.id}')">🗑</button>`;
   } else if (cmEsMio(c) && cmAbierto(c)) a = `<button class="btn btn-ghost btn-sm" onclick="cmAvance('${c.id}')">📝 Reportar avance</button>`;
   return a;
 }
@@ -510,7 +511,7 @@ function cmVer(id) {
     <div style="font-weight:700;font-size:12px;color:var(--navy);margin:6px 0">Responsables</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${(c.responsables || []).map(r => `<span class="vz-chip c-blue" title="${VZ.esc(r.email || '')}">👤 ${VZ.esc(r.nombre)}</span>`).join('')}</div>
     ${c.avance ? `<div class="info-box" style="font-size:12px;margin-bottom:10px"><b>Último avance:</b> ${VZ.esc(c.avance)}</div>` : ''}
-    <div class="flex gap-2" style="flex-wrap:wrap;margin-bottom:12px">${cmAcciones(c)}
+    <div class="flex gap-2" style="flex-wrap:wrap;margin-bottom:12px">${cmAcciones(c).replace(/<button[^>]*cmEliminar[^>]*>🗑<\/button>/, '')}
       ${c.gcal_link ? `<a class="btn btn-ghost btn-sm" href="${VZ.esc(c.gcal_link)}" target="_blank" rel="noopener">📅 Ver en Google Calendar</a>`
         : `<a class="btn btn-ghost btn-sm" href="${VZ.esc(gcalPlantilla(cmDatosEventoComp(c)))}" target="_blank" rel="noopener">📅 Agregar a Google Calendar</a>`}
       ${cmEsAdmin() ? `<button class="btn btn-ghost btn-sm" onclick="cmEliminar('${c.id}')">🗑 Eliminar</button>` : ''}</div>
@@ -519,12 +520,14 @@ function cmVer(id) {
 }
 window.cmVer = cmVer;
 async function cmEliminar(id) {
-  if (!cmEsAdmin() || !confirm('¿Eliminar este compromiso? Esta acción no se puede deshacer.')) return;
   const c = CM.comps.find(x => x.id === id);
+  if (!cmEsAdmin()) { showNotif('Solo RRHH, Gerencia o el Super Admin eliminan compromisos', 'error'); return; }
+  if (!c || !confirm(`¿Eliminar el compromiso "${c.titulo}"?\n\nSe borra también su historial${c.gcal_event_id ? ' y el evento de Google Calendar' : ''}. Esta acción no se puede deshacer.`)) return;
   const tokenP = c?.gcal_event_id && gcalConfigurado() ? gcalToken().catch(e => e) : null;
   const r = await sbFetch('comite_compromisos', 'DELETE', null, `?id=eq.${encodeURIComponent(id)}`); if (r === null) return;
   CM.comps = CM.comps.filter(x => x.id !== id);
   if (tokenP) { try { const t = await tokenP; if (!(t instanceof Error)) await gcalApi('DELETE', '/' + encodeURIComponent(c.gcal_event_id), null, { sendUpdates: 'all' }); } catch (e) { console.warn(e); } }
+  if (typeof registrarAuditoria === 'function') registrarAuditoria('eliminar', 'compromiso_comite', id, c.titulo);
   showNotif('🗑 Compromiso eliminado'); cmCerrar(); renderComite(null, true);
 }
 window.cmEliminar = cmEliminar;
