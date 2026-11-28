@@ -16,6 +16,7 @@
 // Client ID OAuth (tipo "Aplicación web") de Google Cloud con la Calendar API
 // habilitada y el dominio de la plataforma en "Orígenes de JavaScript autorizados".
 // Vacío = se usa el enlace de Google Calendar prellenado (sin configuración).
+// Las invitaciones van al correo corporativo de cada líder (supabase_lideres_area.sql).
 const COMITE_GOOGLE_CLIENT_ID = window.SC_GOOGLE_CLIENT_ID || '';
 const COMITE_ZONA = 'America/Bogota';
 
@@ -30,7 +31,7 @@ const CM_EST = {
 const CM_PRIO = { alta: ['Alta', 'red'], media: ['Media', 'amber'], baja: ['Baja', 'blue'] };
 const cmHoy = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };   // fecha local
 const cmHabil = f => { const d = new Date(f + 'T12:00:00').getDay(); return d === 6 ? cmSumarDias(f, 2) : d === 0 ? cmSumarDias(f, 1) : f; };   // sábado/domingo → lunes
-const cmEsAdmin = () => ['superadmin', 'gerencia', 'lider_rrhh'].includes(SC.user?.role);
+const cmEsAdmin = () => ['superadmin', 'gerencia', 'lider_rrhh', 'analista_rrhh'].includes(SC.user?.role);
 const cmAbierto = c => ['pendiente', 'retrasado', 'reagendado'].includes(c.estado);
 const cmVencido = c => cmAbierto(c) && c.fecha_compromiso < cmHoy();
 const cmEsMio = c => (c.responsables || []).some(r => r.user_id === SC.user?.id);
@@ -281,7 +282,8 @@ function cmChecklistLideres(prefijo, marcados = []) {
     ${CM.lideres.map(l => `<label class="${prefijo}-item" data-txt="${VZ.esc((l.nombre + ' ' + l.email + ' ' + cmAreaNombre(l.area_id)).toLowerCase())}" style="display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12px">
       <input type="checkbox" class="${prefijo}-chk" value="${l.user_id}" ${marcados.includes(l.user_id) ? 'checked' : ''}>
       <span style="flex:1"><b>${VZ.esc(l.nombre)}</b> <span class="text-muted">· ${VZ.esc(l.rol === 'gerencia' ? 'Gerencia' : l.rol === 'lider_rrhh' ? 'Recursos Humanos' : cmAreaNombre(l.area_id) || 'Líder de área')}</span></span>
-      <span class="text-xs text-muted">${VZ.esc(l.email)}</span></label>`).join('')}</div>
+      <span class="text-xs ${l.correo_corporativo === false ? '' : 'text-muted'}" ${l.correo_corporativo === false ? 'style="color:#b45309" title="Sin correo corporativo registrado: se invitará a este correo"' : ''}>${l.correo_corporativo === false ? '⚠️ ' : ''}${VZ.esc(l.email)}</span></label>`).join('')}</div>
+    ${CM.lideres.some(l => l.correo_corporativo === false) ? `<div class="text-xs" style="color:#b45309;margin-top:4px">⚠️ ${CM.lideres.filter(l => l.correo_corporativo === false).length} líder(es) aún no registran su correo corporativo; la plataforma se los pide al iniciar sesión.</div>` : ''}
     <div class="flex gap-2 mt-1"><a href="#" class="text-xs" onclick="document.querySelectorAll('.${prefijo}-chk').forEach(c=>c.checked=true);return false">Marcar todos</a> · <a href="#" class="text-xs" onclick="document.querySelectorAll('.${prefijo}-chk').forEach(c=>c.checked=false);return false">Ninguno</a></div>`;
 }
 function cmFiltrarChecks(p, q) { q = q.toLowerCase(); document.querySelectorAll('.' + p + '-item').forEach(el => { el.style.display = el.dataset.txt.includes(q) ? '' : 'none'; }); }

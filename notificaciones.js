@@ -152,6 +152,13 @@ async function abrirNotificacion(id) {
   if (panel) panel.style.display = 'none';
   if (!n.leida) marcarLeida([n.id]);
   if (n.ref_tabla === 'pesv' && typeof showView === 'function') { showView('pesv'); return; }
+  if (n.ref_tabla === 'lideres_reemplazos' && typeof lrElegir === 'function' && typeof LR !== 'undefined') {
+    if (['superadmin', 'lider_rrhh', 'analista_rrhh'].includes(SC.user?.role)) {
+      showView('dashboard');
+      (async () => { await lrCargar(); if (LR.pendientes.some(t => t.id === n.ref_id)) lrElegir(n.ref_id); else showNotif('Esa área ya tiene líder asignado'); })();
+    }
+    return;
+  }
   if ((n.ref_tabla === 'comite_compromisos' || n.ref_tabla === 'comites') && typeof showView === 'function') {
     showView('delegaciones');
     setTimeout(async () => {

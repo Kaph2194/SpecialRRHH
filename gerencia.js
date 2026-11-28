@@ -19,7 +19,13 @@ const GD_ESTADOS = [
 ];
 const GD_PRIO = { alta: ['Alta', 'red'], media: ['Media', 'amber'], baja: ['Baja', 'blue'] };
 const gdHoy = () => new Date().toISOString().slice(0, 10);
-const gdEsGerencia = () => ['gerencia', 'superadmin'].includes(SC.user?.role);
+// Crean, validan y devuelven tareas delegadas: Gerencia, RRHH (líder y analista) y Super Admin
+const gdEsGerencia = () => ['gerencia', 'superadmin', 'lider_rrhh', 'analista_rrhh'].includes(SC.user?.role);
+const gdPuedeDelegar = gdEsGerencia;
+// Área propia del usuario (para avanzar / marcar cumplidas sus tareas)
+const gdMiArea = () => { const r = SC.user?.role; return r === 'lider_area' ? 'area-' + SC.user.areaId : ['analista_rrhh', 'lider_rrhh'].includes(r) ? 'rrhh' : null; };
+const gdEsDeMiArea = d => SC.user?.role === 'superadmin' || d.area_key === gdMiArea();
+window.gdPuedeDelegar = gdPuedeDelegar;
 const gdAbierta = d => ['asignada', 'en_progreso', 'devuelta'].includes(d.estado);
 const gdVencida = d => gdAbierta(d) && d.fecha_limite && d.fecha_limite < gdHoy();
 const gdDiscCerrado = d => ['cerrado', 'archivado', 'sancionado'].includes(d.estado);
@@ -176,13 +182,14 @@ function gdKanban(lista, modo) {
     if (d.fecha_limite) chips.push({ t: (gdVencida(d) ? '⏰ Vencida ' : '📅 ') + d.fecha_limite, c: gdVencida(d) ? 'red' : '' });
     if (d.modulo) chips.push({ t: d.modulo });
     let actions = '';
-    if (modo === 'gerencia' && gdEsGerencia() && d.estado === 'cumplida')
+    if (gdEsGerencia() && d.estado === 'cumplida')
       actions = `<button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','validada')">✅ Validar</button><button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','devuelta')">↩️ Devolver</button>`;
-    if (modo === 'area') {
-      if (d.estado === 'asignada' || d.estado === 'devuelta') actions = `<button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','en_progreso')">▶ ${d.estado === 'devuelta' ? 'Retomar' : 'Iniciar'}</button>`;
+    // El área dueña de la tarea la avanza (RRHH también es un área: 'rrhh')
+    if (d.area_key === gdMiArea() || (modo === 'area' && !gdEsGerencia())) {
+      if (d.estado === 'asignada' || d.estado === 'devuelta') actions += `<button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','en_progreso')">▶ ${d.estado === 'devuelta' ? 'Retomar' : 'Iniciar'}</button>`;
       if (gdAbierta(d)) actions += `<button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','cumplida')">✅ Cumplida</button>`;
     }
-    const sub = [modo === 'gerencia' ? gdAreaNombre(d.area_key) : '', d.estado === 'devuelta' && d.observacion ? `Gerencia: ${d.observacion}` : '',
+    const sub = [modo === 'gerencia' ? gdAreaNombre(d.area_key) : '', d.creada_por ? `Asignó: ${d.creada_por}` : '', d.estado === 'devuelta' && d.observacion ? `Observación: ${d.observacion}` : '',
                  d.estado === 'cumplida' && d.respuesta ? `Área: ${d.respuesta}` : ''].filter(Boolean).join(' · ');
     return { id: d.id, title: d.titulo, sub, chips, actions, onclick: `gdVerDelegacion('${d.id}')` };
   };
@@ -234,7 +241,7 @@ window.gdDetalleArea = gdDetalleArea;
 
 // ─── Delegar ────────────────────────────────────────────────
 function gdNuevaDelegacion(areaKey = '', titulo = '', desc = '', modulo = '', ref = '') {
-  if (!gdEsGerencia()) { showNotif('Solo Gerencia y el Super Admin delegan tareas', 'error'); return; }
+  if (!gdEsGerencia()) { showNotif('Solo Gerencia, RRHH y el Super Admin delegan tareas', 'error'); return; }
   if (GD.ok === false) { showNotif('Ejecuta supabase_capacitacion_gerencia.sql para activar la delegación', 'error'); return; }
   const en15 = new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10);
   gdModal('📤 Delegar tarea a un área', `
@@ -270,14 +277,14 @@ window.gdNuevaDelegacion = gdNuevaDelegacion; window.gdGuardarDelegacion = gdGua
 function gdVerDelegacion(id) {
   const d = GD.delegs.find(x => x.id === id); if (!d) return;
   const est = GD_ESTADOS.find(e => e.k === d.estado) || {}, [pt, pc] = GD_PRIO[d.prioridad] || GD_PRIO.media;
-  const puedeArea = SC.user?.role !== 'gerencia';   // el área responsable (o el Super Admin) la avanza
+  const puedeArea = gdEsDeMiArea(d);   // el área responsable (o el Super Admin) la avanza
   gdModal(`📤 ${d.titulo}`, `
     <div class="vz-card-meta" style="margin-bottom:10px"><span class="vz-chip c-${est.c || ''}">${est.t || d.estado}</span><span class="vz-chip c-${pc}">Prioridad ${pt}</span>
       ${d.fecha_limite ? `<span class="vz-chip ${gdVencida(d) ? 'c-red' : ''}">📅 ${VZ.esc(d.fecha_limite)}</span>` : ''}<span class="vz-chip">${VZ.esc(gdAreaNombre(d.area_key))}</span></div>
     ${d.descripcion ? `<div class="text-sm" style="white-space:pre-wrap;margin-bottom:10px">${VZ.esc(d.descripcion)}</div>` : ''}
     <div class="text-xs text-muted">Delegada por ${VZ.esc(d.creada_por || '')} · ${d.created_at ? new Date(d.created_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>
     ${d.respuesta ? `<div class="info-box mt-3" style="font-size:12px"><b>Respuesta del área:</b> ${VZ.esc(d.respuesta)}</div>` : ''}
-    ${d.observacion ? `<div class="info-box mt-2" style="font-size:12px;border-left:3px solid var(--amber)"><b>Observación de Gerencia:</b> ${VZ.esc(d.observacion)}</div>` : ''}
+    ${d.observacion ? `<div class="info-box mt-2" style="font-size:12px;border-left:3px solid var(--amber)"><b>Observación de quien asignó:</b> ${VZ.esc(d.observacion)}</div>` : ''}
     <div class="flex gap-2 mt-3" style="flex-wrap:wrap">
       ${gdEsGerencia() && d.estado === 'cumplida' ? `<button class="btn btn-primary btn-sm" onclick="gdCambiarEstado('${d.id}','validada')">✅ Validar</button><button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','devuelta')">↩️ Devolver</button>` : ''}
       ${gdEsGerencia() && gdAbierta(d) ? `<button class="btn btn-ghost btn-sm" onclick="gdEliminarDelegacion('${d.id}')">🗑 Retirar tarea</button>` : ''}
@@ -372,20 +379,21 @@ async function renderDelegaciones(sinRecargar) {
   if (!sinRecargar) { root.innerHTML = '<div class="vz-empty">Cargando tareas…</div>'; await gdCargar(); }
   if (!GD.ok) { root.innerHTML = `<div class="glass-card p-4" style="border-left:4px solid var(--amber)"><b>La delegación de tareas aún no está activada.</b><div class="text-sm text-muted mt-2">Ejecuta <code>supabase_capacitacion_gerencia.sql</code> en Supabase → SQL Editor.</div></div>`; return; }
   // Supabase ya filtra por área (RLS); se refuerza aquí para que cada área vea solo lo suyo
-  const r = SC.user?.role, miArea = r === 'lider_area' ? 'area-' + SC.user.areaId : ['analista_rrhh', 'lider_rrhh'].includes(r) ? 'rrhh' : null;
-  const lista = miArea ? GD.delegs.filter(d => d.area_key === miArea) : GD.delegs;
+  const miArea = gdMiArea(), delega = gdEsGerencia();
+  const lista = delega ? GD.delegs : miArea ? GD.delegs.filter(d => d.area_key === miArea) : GD.delegs;
   const abiertas = lista.filter(gdAbierta), venc = lista.filter(gdVencida);
   const kpis = [
     VZ.kpi({ label: 'Tareas abiertas', value: VZ.num(abiertas.length), icon: '📥', tone: 'purple' }),
     VZ.kpi({ label: 'Vencidas', value: VZ.num(venc.length), icon: '⏰', tone: venc.length ? 'red' : 'green' }),
-    VZ.kpi({ label: 'Devueltas por Gerencia', value: VZ.num(lista.filter(d => d.estado === 'devuelta').length), icon: '↩️', tone: 'orange' }),
-    VZ.kpi({ label: 'Por validar', value: VZ.num(lista.filter(d => d.estado === 'cumplida').length), icon: '⏳', tone: 'amber', sub: 'esperando a Gerencia' }),
+    VZ.kpi({ label: 'Devueltas', value: VZ.num(lista.filter(d => d.estado === 'devuelta').length), icon: '↩️', tone: 'orange' }),
+    VZ.kpi({ label: 'Por validar', value: VZ.num(lista.filter(d => d.estado === 'cumplida').length), icon: '⏳', tone: 'amber', sub: 'esperando validación' }),
     VZ.kpi({ label: 'Validadas', value: VZ.num(lista.filter(d => d.estado === 'validada').length), icon: '🏁', tone: 'green' }),
   ].join('');
   root.innerHTML = `
-    <div class="vz-head" style="margin-top:0"><h2 style="font-size:16px">Tareas delegadas por Gerencia<small>Avanza cada tarea y márcala cumplida con tu respuesta; Gerencia la valida o la devuelve</small></h2></div>
+    <div class="vz-head" style="margin-top:0"><h2 style="font-size:16px">Tareas delegadas<small>${delega ? 'Asignadas por Gerencia, RRHH o el Super Admin · valida o devuelve las que las áreas marquen cumplidas' : 'Avanza cada tarea y márcala cumplida con tu respuesta; quien la asignó la valida o la devuelve'}</small></h2>
+      ${delega ? '<div class="vz-head-actions"><button class="btn btn-primary btn-sm" onclick="gdNuevaDelegacion()">📤 Delegar tarea</button></div>' : ''}</div>
     <div class="vz-kpis">${kpis}</div>
-    ${lista.length ? gdKanban(lista, SC.user?.role === 'gerencia' ? 'gerencia' : 'area') : VZ.empty('No tienes tareas delegadas.')}`;
+    ${lista.length ? gdKanban(lista, delega ? 'gerencia' : 'area') : VZ.empty(delega ? 'Aún no hay tareas delegadas. Usa “📤 Delegar tarea”.' : 'No tienes tareas delegadas.')}`;
 }
 window.renderDelegaciones = renderDelegaciones;
 
