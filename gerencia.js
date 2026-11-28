@@ -152,6 +152,7 @@ async function renderGerenciaAreas(el) {
     <div class="vz-head">
       <h2>Tablero gerencial · todas las áreas<small>Consulta de solo lectura · delega a cada área lo que necesita y valida su cumplimiento</small></h2>
       <div class="vz-head-actions">
+        <button class="btn btn-ghost btn-sm" onclick="showView('delegaciones')">🤝 Comité de Líderes</button>
         <button class="btn btn-ghost btn-sm" onclick="gdInforme()">📑 Informe gerencial</button>
         ${gdEsGerencia() && GD.ok ? '<button class="btn btn-primary btn-sm" onclick="gdNuevaDelegacion()">📤 Delegar tarea</button>' : ''}
       </div>
@@ -320,7 +321,7 @@ async function gdEliminarDelegacion(id) {
 window.gdCambiarEstado = gdCambiarEstado; window.gdConfirmarEstado = gdConfirmarEstado; window.gdEliminarDelegacion = gdEliminarDelegacion;
 
 function gdRefrescar() {
-  if (SC.currentView === 'delegaciones') renderDelegaciones(true);
+  if (SC.currentView === 'delegaciones') { if (document.getElementById('cm-delegadas') || !document.getElementById('cm-root')) renderDelegaciones(true); }
   else { const el = document.getElementById('gd-root'); if (el) renderGerenciaAreas(el); }
 }
 
@@ -364,7 +365,9 @@ function gdPuedeVerTareas() {
 window.gdPuedeVerTareas = gdPuedeVerTareas;
 
 async function renderDelegaciones(sinRecargar) {
-  const root = document.getElementById('delegaciones-root'); if (!root) return;
+  // Dentro del Comité de Líderes (comite.js) se pinta en su pestaña; si esa pestaña no está abierta, no se toca la vista
+  const root = document.getElementById('cm-delegadas') || (document.getElementById('cm-root') ? null : document.getElementById('delegaciones-root'));
+  if (!root) return;
   if (!gdPuedeVerTareas()) { root.innerHTML = VZ.empty('No tienes acceso a esta sección.'); return; }
   if (!sinRecargar) { root.innerHTML = '<div class="vz-empty">Cargando tareas…</div>'; await gdCargar(); }
   if (!GD.ok) { root.innerHTML = `<div class="glass-card p-4" style="border-left:4px solid var(--amber)"><b>La delegación de tareas aún no está activada.</b><div class="text-sm text-muted mt-2">Ejecuta <code>supabase_capacitacion_gerencia.sql</code> en Supabase → SQL Editor.</div></div>`; return; }
@@ -380,7 +383,7 @@ async function renderDelegaciones(sinRecargar) {
     VZ.kpi({ label: 'Validadas', value: VZ.num(lista.filter(d => d.estado === 'validada').length), icon: '🏁', tone: 'green' }),
   ].join('');
   root.innerHTML = `
-    <div class="vz-head"><h2>Tareas delegadas por Gerencia<small>Avanza cada tarea y márcala cumplida con tu respuesta; Gerencia la valida o la devuelve</small></h2></div>
+    <div class="vz-head" style="margin-top:0"><h2 style="font-size:16px">Tareas delegadas por Gerencia<small>Avanza cada tarea y márcala cumplida con tu respuesta; Gerencia la valida o la devuelve</small></h2></div>
     <div class="vz-kpis">${kpis}</div>
     ${lista.length ? gdKanban(lista, SC.user?.role === 'gerencia' ? 'gerencia' : 'area') : VZ.empty('No tienes tareas delegadas.')}`;
 }
