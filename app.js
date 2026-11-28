@@ -1035,6 +1035,7 @@ function startApp() {
   buildSidebar();
   populateSelects();
   if (typeof iniciarNotificaciones === 'function') iniciarNotificaciones();
+  if (typeof lrAlIniciar === 'function') lrAlIniciar();   // líderes: correo corporativo y áreas sin líder (lideres.js)
 
   // Drive buttons solo visibles para superadmin
   const driveBar = document.getElementById('drive-topbar');
@@ -11233,6 +11234,7 @@ async function cargarPerfil() {
     empId:    empId || null,
     cedula:   p.cedula || '',
     debeCambiarPassword: p.debe_cambiar_password === true,
+    correoCorporativo: p.correo_corporativo || '',
   };
 }
 
