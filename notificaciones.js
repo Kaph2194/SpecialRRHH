@@ -152,6 +152,10 @@ async function abrirNotificacion(id) {
   if (panel) panel.style.display = 'none';
   if (!n.leida) marcarLeida([n.id]);
   if (n.ref_tabla === 'pesv' && typeof showView === 'function') { showView('pesv'); return; }
+  if ((n.ref_tabla === 'areas_encargos' || n.ref_tabla === 'areas_suplentes') && typeof showView === 'function') {
+    if (typeof laPuedeVer === 'function' && laPuedeVer()) showView('lideres-area');
+    return;
+  }
   if (n.ref_tabla === 'lideres_reemplazos' && typeof lrElegir === 'function' && typeof LR !== 'undefined') {
     if (['superadmin', 'lider_rrhh', 'analista_rrhh'].includes(SC.user?.role)) {
       showView('dashboard');

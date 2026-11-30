@@ -1300,6 +1300,7 @@ function setActiveNav(view) {
 
 // ─── VIEW MANAGEMENT ──────────────────────────────────────
 const VIEW_TITLES = {
+  'lideres-area': ['Líderes por área', 'Líder titular y suplentes de cada área · encargos automáticos'],
   delegaciones: ['Comité de Líderes', 'Compromisos, reuniones del comité y tareas delegadas'],
   dashboard: ['Dashboard Principal', 'Resumen General · Special Car'],
   pesv: ['PESV · Seguridad Vial', 'Plan Estratégico de Seguridad Vial · Resolución 40595 de 2022'],
@@ -1394,6 +1395,7 @@ function showView(viewId) {
   else if (viewId === 'incapacidades-admin') { renderIncapAdmin(); setupIncapActions(actions); }
   else if (viewId === 'portal') { renderPortal('perfil'); }
   else if (viewId === 'gerencia') { renderGerencia(typeof renderGerenciaAreas === 'function' ? 'areas' : 'resumen'); }
+  else if (viewId === 'lideres-area') { if (typeof renderLideresArea === 'function') renderLideresArea(); }
   else if (viewId === 'delegaciones') { if (typeof renderComite === 'function') renderComite(); else if (typeof renderDelegaciones === 'function') renderDelegaciones(); }
   else if (viewId === 'areas') { renderAreas(); }
   else if (viewId === 'perfiles-cargo')    { renderPerfilesCargo(); }
@@ -11206,6 +11208,8 @@ async function cargarPerfil() {
   // desactivado la consulta devuelve todos los perfiles y se tomaría el primero.
   const uid = SB_SESSION?.user?.id;
   if (!uid) return null;
+  // Encargos de líder (suplentes): se actualizan antes de leer el rol (supabase_lideres_suplentes.sql)
+  if (typeof lrRpc === 'function') { try { await lrRpc('encargos_sincronizar', {}); } catch (e) {} }
   const perfiles = await sbFetch('perfiles', 'GET', null,
     `?user_id=eq.${encodeURIComponent(uid)}&select=*`);
   const p = perfiles && perfiles[0];

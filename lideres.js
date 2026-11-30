@@ -58,6 +58,7 @@ async function lrAlIniciar() {
   LR.pendientes = []; LR.lideres = []; LR.ok = null;
   if (LR_PIDE_CORREO() && !SC.user.correoCorporativo && !sessionStorage.getItem('lr_correo_luego'))
     setTimeout(() => { if (SC.user && LR_PIDE_CORREO() && !SC.user.correoCorporativo) lrPedirCorreo(); }, 1200);
+  if (typeof laAvisoEncargo === 'function') laAvisoEncargo();   // suplente encargado (lideres_area.js)
   if (LR_GESTIONA() || SC.user.role === 'gerencia') {
     await lrCargar();
     if (LR.pendientes.length && LR_GESTIONA()) showNotif(`👤 ${LR.pendientes.length} área(s) sin líder: elige el reemplazo en el Centro de Pendientes`, 'error');
@@ -226,6 +227,7 @@ window.lrDescartar = lrDescartar; window.lrConfirmarDescarte = lrConfirmarDescar
   const envuelto = function () {
     const r = original.apply(this, arguments);
     const cont = document.getElementById('user-mgmt-list');
+    if (cont && LR_GESTIONA()) cont.insertAdjacentHTML('afterbegin', `<div class="info-box mb-3" style="font-size:12px;display:flex;gap:8px;align-items:center"><span style="flex:1">Los líderes titulares y sus suplentes se gestionan en el módulo <b>👥 Líderes por área</b>.</span><button class="btn btn-primary btn-sm" onclick="closeModal('modal-user-mgmt');showView('lideres-area')">Abrir módulo</button></div>`);
     if (cont && LR_GESTIONA() && LR.pendientes.length) {
       cont.insertAdjacentHTML('afterbegin', `<div class="glass-card p-3 mb-3" style="border-left:4px solid var(--red)">
         <div style="font-weight:700;color:var(--navy);margin-bottom:6px">👤 Áreas sin líder (${LR.pendientes.length})</div>
