@@ -75,6 +75,7 @@ function agregarNavSIG(nav) {
   if (sigPuedeVer()) addNavItem(nav, '📚', 'Procesos y KPI por área', 'biblioteca');
   if (verPesv) addNavItem(nav, '🚦', 'PESV · Seguridad Vial', 'pesv');
   if (typeof gdPuedeVerTareas === 'function' && gdPuedeVerTareas()) addNavItem(nav, '🤝', 'Comité de Líderes', 'delegaciones');
+  if (typeof laPuedeVer === 'function' && laPuedeVer()) addNavItem(nav, '👥', 'Líderes por área', 'lideres-area');
 }
 window.agregarNavSIG = agregarNavSIG;
 
