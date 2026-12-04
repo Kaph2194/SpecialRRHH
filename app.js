@@ -1308,6 +1308,7 @@ const VIEW_TITLES = {
   empleados: ['Empleados Actuales', 'Gestión del Personal'],
   'empleado-detail': ['Detalle de Empleado', 'Carpeta de vida y documentación'],
   candidatos: ['Gestión de Candidatos', 'Proceso de Selección'],
+  vacantes: ['Vacantes', 'Cupos por cargo · estado abierta, cerrada o archivada'],
   evaluacion: ['Evaluación de Candidato', 'Checklist y Compatibilidad'],
   bodega: ['Bodega Documental', 'Documentos Institucionales'],
   'permisos-admin': ['Gestión de Permisos', 'Solicitudes de Permiso'],
@@ -1389,7 +1390,7 @@ function showView(viewId) {
   }
   else if (viewId === 'empleados') { renderEmpleados(); setupEmpActions(actions); }
   else if (viewId === 'candidatos') { renderCandidatos(); setupCandActions(actions); }
-  else if (viewId === 'vacantes') { openVacantesPanel(); showView('candidatos'); }
+  else if (viewId === 'vacantes') { if (typeof renderVacantes === 'function') renderVacantes(); }   // vacantes.js
   else if (viewId === 'bodega') { renderBodega(); setupBodegaActions(actions); }
   else if (viewId === 'permisos-admin') { renderPermisosAdmin(); setupPermActions(actions); }
   else if (viewId === 'incapacidades-admin') { renderIncapAdmin(); setupIncapActions(actions); }
@@ -2028,13 +2029,14 @@ function saveEmpleado() {
     if (SC._fromCandId) {
       const cand = SC.candidatos.find(x => x.id === SC._fromCandId);
       if (cand) {
-        cand.status = 'archivado';
-        cand._motivoArchivo = 'Vinculado como empleado';
+        cand.status = 'contratado';   // cuenta como cupo cubierto de su vacante (vacantes.js)
+        cand.motivoArchivo = '';
         sbSaveCand(cand);
         syncToSheets('candidatos');
         const newEmp = SC.empleados[SC.empleados.length - 1];
         if (newEmp) newEmp._desdeCandidato = true;
-        verificarCupoYArchivar(cand.cargo, cand.areaId);
+        if (cand.vacanteId && typeof verificarCupoVacante === 'function') verificarCupoVacante(cand.vacanteId);
+        else verificarCupoYArchivar(cand.cargo, cand.areaId);
       }
       SC._fromCandId = null;
     }
@@ -3529,14 +3531,14 @@ function openEvaluacion(candId) {
         ${(()=>{
           const v = getVacante(c.cargo, c.areaId);
           if (!v) return '<div style="font-size:12px;color:var(--amber)">⚠️ No hay vacante configurada para este cargo. El candidato permanece apto hasta que se cree una vacante.</div>';
-          const activos = SC.empleados.filter(e=>e.cargo===c.cargo&&e.empresaId===c.empresaId&&e.status==='activo').length;
+          const activos = (v && typeof vcContratados === 'function') ? vcContratados(v) : 0;
           const libres  = v.total - activos;
           if (libres <= 0) return '<div style="font-size:12px;color:var(--red)">🔴 Cupo lleno ('+activos+'/'+v.total+'). Este candidato quedará archivado automáticamente.</div>';
           return '<div style="font-size:12px;margin-bottom:10px">Cupos disponibles: <strong>'+libres+' de '+v.total+'</strong>. Puedes vincularlo como empleado ahora.</div>';
         })()}
         ${(()=>{
           const v = getVacante(c.cargo, c.areaId);
-          const activos = SC.empleados.filter(e=>e.cargo===c.cargo&&e.empresaId===c.empresaId&&e.status==='activo').length;
+          const activos = (v && typeof vcContratados === 'function') ? vcContratados(v) : 0;
           if (v && (v.total - activos) <= 0) return '';
           return '<button class="btn btn-primary btn-sm full-w" onclick="abrirVincularEmpleado(\'' + c.id + '\')" >👤 Vincular como Empleado</button>';
         })()}
@@ -8927,8 +8929,8 @@ function scoreBarHtml(score) {
 }
 
 function statusBadge(s) {
-  const map = { pendiente:'badge-grey', aclaracion:'badge-amber', evaluacion:'badge-amber', aprobado:'badge-green', rechazado:'badge-red', activo:'badge-green', inactivo:'badge-red', retirado:'badge-red', sancionado:'badge-amber', cerrado:'badge-grey', en_proceso:'badge-amber', archivado:'badge-grey', apto:'badge-green', no_apto:'badge-red', en_vacaciones:'badge-blue', incapacitado:'badge-amber', at:'badge-red' };
-  const labels = { pendiente:'Pendiente', aclaracion:'💬 Aclaración solicitada', evaluacion:'Evaluación', aprobado:'Aprobado', rechazado:'Rechazado', activo:'Activo', inactivo:'Inactivo', retirado:'Retirado', sancionado:'Sancionado', cerrado:'Cerrado', en_proceso:'En Proceso', archivado:'Archivado', disfrutado:'Disfrutado', apto:'Apto', no_apto:'No Apto', en_vacaciones:'🏖 Vacaciones', incapacitado:'🏥 Incapacitado', at:'🚨 Accidente Trabajo' };
+  const map = { pendiente:'badge-grey', aclaracion:'badge-amber', evaluacion:'badge-amber', aprobado:'badge-green', rechazado:'badge-red', activo:'badge-green', inactivo:'badge-red', retirado:'badge-red', sancionado:'badge-amber', cerrado:'badge-grey', en_proceso:'badge-amber', archivado:'badge-grey', apto:'badge-green', no_apto:'badge-red', contratado:'badge-blue', en_vacaciones:'badge-blue', incapacitado:'badge-amber', at:'badge-red' };
+  const labels = { pendiente:'Pendiente', aclaracion:'💬 Aclaración solicitada', evaluacion:'Evaluación', aprobado:'Aprobado', rechazado:'Rechazado', activo:'Activo', inactivo:'Inactivo', retirado:'Retirado', sancionado:'Sancionado', cerrado:'Cerrado', en_proceso:'En Proceso', archivado:'Archivado', disfrutado:'Disfrutado', apto:'Apto', no_apto:'No Apto', contratado:'👤 Contratado', en_vacaciones:'🏖 Vacaciones', incapacitado:'🏥 Incapacitado', at:'🚨 Accidente Trabajo' };
   return `<span class="badge ${map[s]||'badge-grey'}">${labels[s]||s}</span>`;
 }
 
