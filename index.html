@@ -257,7 +257,7 @@
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;white-space:nowrap">
             <input type="checkbox" id="cand-mostrar-archivados" onchange="renderCandidatos()"> Mostrar archivados
           </label>
-          <button class="btn btn-primary btn-sm" id="btn-add-cand" onclick="openModal('modal-add-cand')" style="display:none">+ Nuevo Candidato</button>
+          <button class="btn btn-primary btn-sm" id="btn-add-cand" onclick="vcAbrirNuevoCand()" style="display:none">+ Nuevo Candidato</button>
         </div>
       </div>
       <div class="glass-card p-4">
@@ -267,6 +267,9 @@
         </table></div>
       </div>
     </div>
+
+    <!-- VACANTES (vacantes.js) -->
+    <div id="view-vacantes" class="view"><div id="vacantes-root"></div></div>
 
     <!-- EVALUACIÓN -->
     <div id="view-evaluacion" class="view">
@@ -3099,7 +3102,7 @@ function handlePermDrop(e) {
 }
 </script>
 
-<script src="app.js?v=48"></script>
+<script src="app.js?v=49"></script>
 <script src="hseq.js?v=1"></script>
 <script src="pendientes.js?v=2"></script>
 <script src="buzon.js?v=1"></script>
@@ -3116,6 +3119,7 @@ function handlePermDrop(e) {
 <script src="comite.js?v=3"></script>
 <script src="lideres.js?v=2"></script>
 <script src="lideres_area.js?v=1"></script>
+<script src="vacantes.js?v=1"></script>
 <script src="modulos.js?v=1"></script>
 </body>
 </html>
