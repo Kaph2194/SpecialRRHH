@@ -812,7 +812,7 @@ function buildComiteHTML(comite, soloLectura) {
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div>
           <div style="font-weight:800;font-size:18px;color:var(--navy)">${info.icon} ${info.label}</div>
-          <div class="text-sm text-muted">${info.nombre}</div>
+          <div class="text-sm text-muted">${escH(info.nombre)}</div>
           <div class="text-xs text-muted" style="margin-top:6px">
             👥 ${activos.length} integrante(s) activo(s) · 📅 Período: ${hseqEsc(periodo)}
             · 📋 ${actas.length} acta(s) · 📄 ${docs.length} documento(s)
@@ -1226,7 +1226,7 @@ function renderGerenciaHSEQ(content) {
     const acts = (SC.comiteActas || []).filter(a => a.comite === k);
     html += `<div class="glass-card p-5">
       <div class="section-title mb-3" style="font-size:15px">${info.icon} ${info.label}</div>
-      <div class="text-xs text-muted mb-3">${info.nombre}</div>
+      <div class="text-xs text-muted mb-3">${escH(info.nombre)}</div>
       ${infoRow('Integrantes activos', String(act.length))}
       ${infoRow('Actas registradas', String(acts.length))}
       ${infoRow('Documentos', String((SC.hseqDocs || []).filter(d => d.ambito === k).length))}

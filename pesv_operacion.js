@@ -83,8 +83,8 @@ function pvoAlertas() {
   if (!PVO.ok) return [];
   const hoy = pvoHoy(), en30 = pvoEn30(), out = [], anio = String(new Date().getFullYear());
   PVO.equipos.filter(e => e.estado !== 'fuera_servicio' && e.proxima_calibracion).forEach(e => {
-    if (e.proxima_calibracion < hoy) out.push({ nivel: 'alta', icon: '⛔', txt: `Calibración vencida: ${e.nombre}`, sub: `${e.serial ? e.serial + ' · ' : ''}venció el ${e.proxima_calibracion}. No usar hasta recalibrar.`, onclick: "renderPESV('alcohol')" });
-    else if (e.proxima_calibracion <= en30) out.push({ nivel: 'media', icon: '📅', txt: `Calibración próxima: ${e.nombre}`, sub: `Vence el ${e.proxima_calibracion}`, onclick: "renderPESV('alcohol')" });
+    if (e.proxima_calibracion < hoy) out.push({ nivel: 'alta', icon: '⛔', txt: `Calibración vencida: ${escH(e.nombre)}`, sub: `${e.serial ? e.serial + ' · ' : ''}venció el ${e.proxima_calibracion}. No usar hasta recalibrar.`, onclick: "renderPESV('alcohol')" });
+    else if (e.proxima_calibracion <= en30) out.push({ nivel: 'media', icon: '📅', txt: `Calibración próxima: ${escH(e.nombre)}`, sub: `Vence el ${e.proxima_calibracion}`, onclick: "renderPESV('alcohol')" });
   });
   const sinSop = PVO.pruebas.filter(p => !p.soportes?.length).length;
   if (sinSop) out.push({ nivel: 'media', icon: '📎', txt: `${sinSop} prueba(s) de alcohol o drogas sin evidencia`, sub: 'Carga la foto de la lectura o el formato firmado', onclick: "renderPESV('alcohol')" });
