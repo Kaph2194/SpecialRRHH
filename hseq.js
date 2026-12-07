@@ -81,7 +81,7 @@ const ROLES_COMITE = {
 function puedeGestionarHSEQ() {
   const r = SC.user?.role;
   if (['superadmin','analista_rrhh','lider_rrhh'].includes(r)) return true;
-  if (r === 'lider_area' && String(SC.user?.areaId) === AREA_HSEQ_ID) return true;
+  if (r === 'lider_area' && typeof scEsMiArea === 'function' && scEsMiArea(AREA_HSEQ_ID)) return true;
   return false;
 }
 // Ve el módulo HSEQ completo (gerencia y jurídica: solo lectura).

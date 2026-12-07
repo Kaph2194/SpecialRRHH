@@ -1139,8 +1139,15 @@ function esRRHHoAdmin() {
 // El líder de HSEQ (área 14) NO gestiona personal: solo su portal de
 // empleado y la carga de documentos a la bodega documental.
 function esLiderHSEQ() {
-  return SC.user?.role === 'lider_area' && String(SC.user?.areaId) === '14';
+  return SC.user?.role === 'lider_area' && scEsMiArea('14');
 }
+// Solo lidera HSEQ: menú reducido (portal, bodega, HSEQ & SIG). Si además lidera
+// otra área ve el menú de líder completo más lo de HSEQ.
+function esSoloLiderHSEQ() {
+  const a = scMisAreas();
+  return SC.user?.role === 'lider_area' && a.length === 1 && a[0] === '14';
+}
+window.esSoloLiderHSEQ = esSoloLiderHSEQ;
 // Solo RRHH y superadmin editan o eliminan documentos de la bodega
 function puedeEditarBodega() { return esRRHHoAdmin(); }
 function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ(); }
@@ -1163,12 +1170,26 @@ window.puedeEditarEmpleado    = puedeEditarEmpleado;
 // ─── VISIBILIDAD POR ÁREA (fail-closed) ───────────────────
 // Un líder de área SOLO ve registros de empleados de su área.
 // Si el líder no tiene areaId asignado, NO ve nada (antes veía todo).
+// Un líder puede tener varias áreas (titular o encargado): SC.user.areas
+// (supabase_lider_multiarea.sql). SC.user.areaId es el área principal.
+function scMisAreas() {
+  if (SC.user?.role !== 'lider_area') return [];
+  const s = new Set((SC.user.areas || []).map(String));
+  if (SC.user.areaId != null && SC.user.areaId !== '') s.add(String(SC.user.areaId));
+  return [...s];
+}
+function scEsMiArea(id) { return id != null && id !== '' && scMisAreas().includes(String(id)); }
+// Nombre de las áreas del líder ("Taller · Bodega")
+function scMisAreasTxt() {
+  return scMisAreas().map(id => SC.areas.find(a => String(a.id) === id)?.name || `Área ${id}`).join(' · ');
+}
+window.scMisAreas = scMisAreas; window.scEsMiArea = scEsMiArea; window.scMisAreasTxt = scMisAreasTxt;
+
 function empVisibleParaUsuario(empId) {
   if (SC.user?.role !== 'lider_area') return true;
-  const a = SC.user?.areaId != null && SC.user.areaId !== '' ? String(SC.user.areaId) : null;
-  if (!a) return false; // sin área asignada → sin acceso
+  if (!scMisAreas().length) return false; // sin área asignada → sin acceso
   const e = SC.empleados.find(x => x.id === empId);
-  return !!e && String(e.areaId) === a;
+  return !!e && scEsMiArea(e.areaId);
 }
 
 // Vistas permitidas para líder de área (lista blanca de navegación)
@@ -1198,7 +1219,7 @@ function buildSidebar() {
   // Lider de área: vista reducida — SIN módulos globales (Candidatos, Vacantes, Bodega, Dashboard)
   if (u.role === 'lider_area') {
     // Líder HSEQ: acceso de empleado + bodega documental (solo cargar)
-    if (esLiderHSEQ()) {
+    if (esSoloLiderHSEQ()) {
       if (u.empId) addNavItem(nav, '🏠', 'Mi Portal', 'portal');
       addNavSep(nav, 'DOCUMENTOS');
       addNavItem(nav, '🗄', 'Bodega Documental', 'bodega');
@@ -1225,8 +1246,14 @@ function buildSidebar() {
     addNavSep(nav, 'NÓMINA');
     addNavItem(nav, '📋', 'Mi Malla de Turnos', 'malla-area');
     // Solo el líder del área Financiera (Finanzas & Contabilidad) sube formatos mensuales de nómina
-    if (String(u.areaId) === '5') {
+    if (scEsMiArea('5')) {
       addNavItem(nav, '💰', 'Formatos de Nómina', 'nomina-formatos');
+    }
+    // Lidera también HSEQ (área 14): bodega documental y módulo HSEQ
+    if (esLiderHSEQ()) {
+      addNavSep(nav, 'DOCUMENTOS');
+      addNavItem(nav, '🗄', 'Bodega Documental', 'bodega');
+      if (typeof agregarNavHSEQ === 'function') agregarNavHSEQ(nav);
     }
     if (typeof agregarNavBuzon === 'function') agregarNavBuzon(nav);
     if (typeof agregarNavComites === 'function') agregarNavComites(nav);
@@ -1338,10 +1365,11 @@ function showView(viewId) {
   // candidatos, bodega, descuentos, etc. por enlaces residuales o consola)
   if (SC.user?.role === 'lider_area') {
     let permitidas = [...VISTAS_LIDER_AREA];
-    if (String(SC.user?.areaId) === '5')  permitidas.push('nomina-formatos'); // solo líder Financiera
+    if (scEsMiArea('5'))  permitidas.push('nomina-formatos'); // solo líder Financiera
     // Líder HSEQ: su portal, la bodega y su propio módulo (HSEQ & SIG)
-    if (String(SC.user?.areaId) === '14') permitidas = ['portal','portal-retirado','bodega',
-      'hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones'];
+    const vistasHSEQ = ['portal','portal-retirado','bodega','hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones'];
+    if (esSoloLiderHSEQ()) permitidas = vistasHSEQ;
+    else if (esLiderHSEQ()) permitidas = [...new Set([...permitidas, ...vistasHSEQ])];
     if (!permitidas.includes(viewId)) viewId = 'empleados';
   }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -1601,10 +1629,9 @@ function renderEmpleados() {
 
   // Lider de área solo ve su equipo
   const esLiderArea  = SC.user?.role === 'lider_area';
-  const miAreaId     = SC.user?.areaId ? String(SC.user.areaId) : null;
 
   let filtered = SC.empleados.filter(e => {
-    if (esLiderArea && (!miAreaId || String(e.areaId) !== miAreaId)) return false;
+    if (esLiderArea && !scEsMiArea(e.areaId)) return false;
     if (q  && !e.name.toLowerCase().includes(q) && !(e.cedula||'').includes(q) && !(e.cargo||'').toLowerCase().includes(q)) return false;
     if (fa && String(e.areaId) !== fa) return false;
     if (fe && e.empresaId !== fe) return false;
@@ -2059,8 +2086,8 @@ function openEmpleadoDetail(empId) {
   if (!emp) return;
   // Lider de área solo puede ver empleados de su área (fail-closed)
   if (SC.user?.role === 'lider_area') {
-    if (!SC.user?.areaId || String(emp.areaId) !== String(SC.user.areaId)) {
-      showNotif('Solo puedes ver empleados de tu área', 'error'); return;
+    if (!scEsMiArea(emp.areaId)) {
+      showNotif('Solo puedes ver empleados de tus áreas', 'error'); return;
     }
   }
 
@@ -5510,11 +5537,10 @@ function renderDisciplinarios() {
   if (typeof tbRenderKanbanDisciplinarios === 'function') tbRenderKanbanDisciplinarios();
   const discFiltrados = SC.disciplinarios.filter(d => {
     if (SC.user?.role !== 'lider_area') return true;
-    const a = SC.user?.areaId != null && SC.user.areaId !== '' ? String(SC.user.areaId) : null;
-    if (!a) return false; // fail-closed
-    // Visible si el empleado es de mi área, si yo lo solicité, o si me piden visto bueno
+    if (!scMisAreas().length) return false; // fail-closed
+    // Visible si el empleado es de mis áreas, si yo lo solicité, o si me piden visto bueno
     if (empVisibleParaUsuario(d.empId)) return true;
-    return String(d.areaIdSolicitante || '') === a || String(d.liderOtraAreaId || '') === a;
+    return scEsMiArea(d.areaIdSolicitante) || scEsMiArea(d.liderOtraAreaId) || d.liderOtraAreaId === SC.user?.id;
   });
   discFiltrados.forEach(d => {
     const emp  = SC.empleados.find(e => e.id === d.empId);
@@ -5548,7 +5574,7 @@ function renderDisciplinarios() {
     // Lider de otra área puede dar visto bueno si le corresponde
     if (d.requiereVistoBuenoLider && d.vistoBuenolider === null
         && SC.user?.role === 'lider_area'
-        && String(SC.user.areaId) === String(emp?.areaId)) {
+        && scEsMiArea(emp?.areaId)) {
       acciones += ` <button class="btn btn-primary btn-sm" onclick="darVistoBuenoDisc('${d.id}',true)">✅ Aprobar</button>
                     <button class="btn btn-danger btn-sm" onclick="darVistoBuenoDisc('${d.id}',false)">❌ Objetar</button>`;
     }
@@ -5605,7 +5631,7 @@ function openAddDisciplinarioModal() {
       .sort((a,b) => a.name.localeCompare(b.name,'es'));
     empActivos.forEach(e => {
       const area = SC.areas.find(a => a.id === e.areaId);
-      const esOtraArea = esLider && SC.user?.areaId && String(e.areaId) !== String(SC.user.areaId);
+      const esOtraArea = esLider && scMisAreas().length && !scEsMiArea(e.areaId);
       const label = e.name + (area ? ' · ' + area.name : '') + (esOtraArea ? ' · (otra área)' : '');
       sel.insertAdjacentHTML('beforeend', `<option value="${e.id}" ${esOtraArea?'style="color:var(--amber)"':''}>${label}</option>`);
     });
@@ -5662,12 +5688,13 @@ function saveDiscipinario() {
   const hoy        = new Date().toISOString().split('T')[0];
   const emp2       = SC.empleados.find(e => e.id === empId);
   const areaEmp    = emp2?.areaId;
-  const areaLider  = SC.user?.areaId;
+  // Área desde la que solicita: la del empleado si es una de las mías; si no, mi área principal
+  const areaLider  = scEsMiArea(areaEmp) ? areaEmp : SC.user?.areaId;
 
   // Si el empleado es de otra área, verificar si hay lider de esa área para notificar
-  const esOtraArea  = esLider && areaEmp && String(areaEmp) !== String(areaLider);
+  const esOtraArea  = esLider && areaEmp && !scEsMiArea(areaEmp);
   const liderOtraArea= esOtraArea
-    ? USERS.find(u => u.role==='lider_area' && String(u.areaId)===String(areaEmp))
+    ? USERS.find(u => u.role==='lider_area' && (u.areas || [u.areaId]).map(String).includes(String(areaEmp)))
     : null;
 
   const disc = {
@@ -5686,7 +5713,7 @@ function saveDiscipinario() {
     creadoPorRol: SC.user?.role || '',
     fechaCreacion: new Date().toLocaleDateString('es-CO'),
     solicitadoPorLider: esLider,
-    areaIdSolicitante:  SC.user?.areaId || null,
+    areaIdSolicitante:  areaLider || null,
     // Si empleado es de otra área, requiere visto bueno del lider de esa área
     requiereVistoBuenoLider: esOtraArea,
     liderOtraAreaId:    liderOtraArea?.id || null,
@@ -5951,10 +5978,9 @@ function openDiscDetail(id) {
   const d   = SC.disciplinarios.find(x => x.id === id);
   if (!d) return;
   if (SC.user?.role === 'lider_area') {
-    const a = SC.user?.areaId != null && SC.user.areaId !== '' ? String(SC.user.areaId) : null;
-    const permitido = a && (empVisibleParaUsuario(d.empId)
-      || String(d.areaIdSolicitante || '') === a
-      || String(d.liderOtraAreaId || '') === a);
+    const permitido = scMisAreas().length && (empVisibleParaUsuario(d.empId)
+      || scEsMiArea(d.areaIdSolicitante)
+      || scEsMiArea(d.liderOtraAreaId) || d.liderOtraAreaId === SC.user?.id);
     if (!permitido) { showNotif('No tienes acceso a este proceso disciplinario', 'error'); return; }
   }
   const emp = SC.empleados.find(e => e.id === d.empId);
@@ -7322,7 +7348,7 @@ const ESTADOS_PRESTAMO = {
   rechazado:     { label:'Rechazado',                       color:'red' },
 };
 function esLiderFinanciera() {
-  return SC.user?.role === 'lider_area' && String(SC.user?.areaId) === '5';
+  return SC.user?.role === 'lider_area' && scEsMiArea('5');
 }
 window.esLiderFinanciera = esLiderFinanciera;
 
@@ -7765,10 +7791,10 @@ function renderNovedadesDiarias() {
 
 // ── Novedades Área (Líder) ────────────────────────────────────
 function getMisEmps() {
-  const areaId = SC.user?.areaId;
-  if (SC.user?.role === 'lider_area' && !areaId) return []; // fail-closed
+  const esLider = SC.user?.role === 'lider_area';
+  if (esLider && !scMisAreas().length) return []; // fail-closed
   return SC.empleados.filter(e =>
-    e.status !== 'retirado' && (areaId ? String(e.areaId) === String(areaId) : true)
+    e.status !== 'retirado' && (esLider ? scEsMiArea(e.areaId) : true)
   ).sort((a,b) => a.name.localeCompare(b.name, 'es'));
 }
 
@@ -7897,8 +7923,8 @@ function renderNovedadesAreaCalendar() {
       <table style="border-collapse:collapse;width:100%;table-layout:fixed">
         <thead>
           <tr>
-            <th style="min-width:160px;background:var(--navy);color:#fff;padding:8px;font-size:11px;text-align:left;position:sticky;left:0;z-index:3">
-              ${area ? area.icon+' '+area.name : 'Mi Equipo'} (${misEmps.length})
+            <th style="min-width:160px;background:var(--navy);color:#fff;padding:8px;font-size:11px;text-align:left;position:sticky;left:0;z-index:3" title="${scMisAreas().length > 1 ? scMisAreasTxt() : ''}">
+              ${scMisAreas().length > 1 ? '👥 ' + scMisAreas().length + ' áreas' : area ? area.icon+' '+area.name : 'Mi Equipo'} (${misEmps.length})
             </th>
             ${diasHdr}
           </tr>
@@ -7958,7 +7984,8 @@ function saveNovedadArea() {
     id: 'na'+Date.now(),
     empId, fecha, tipo, horas, descripcion: desc,
     reportadoPor: SC.user?.name||'',
-    areaId: SC.user?.areaId||null,
+    // Área del colaborador (el líder puede tener varias áreas)
+    areaId: SC.empleados.find(e => e.id === empId)?.areaId || SC.user?.areaId || null,
   });
   saveNovedadesAreaLocal();
   const lastNov = SC.novedadesArea[SC.novedadesArea.length-1];
@@ -8525,7 +8552,7 @@ function checkDiscEmpArea() {
   const warn   = document.getElementById('disc-emp-area-warn');
   if (!warn || !empId || SC.user?.role !== 'lider_area') return;
   const emp    = SC.empleados.find(e => e.id === empId);
-  const esOtra = emp && SC.user?.areaId && String(emp.areaId) !== String(SC.user.areaId);
+  const esOtra = emp && scMisAreas().length && !scEsMiArea(emp.areaId);
   warn.style.display = esOtra ? '' : 'none';
   // Actualizar texto con nombre del área
   if (esOtra) {
@@ -10852,7 +10879,7 @@ async function registrarAuditoria(accion, entidad, entidadId, detalle) {
 function puedeSubirNominaMensual() {
   const r = SC.user?.role;
   if (['superadmin','analista_rrhh','lider_rrhh'].includes(r)) return true;      // RRHH
-  if (r === 'lider_area' && String(SC.user?.areaId) === '5')   return true;      // Financiera
+  if (r === 'lider_area' && scEsMiArea('5'))   return true;      // Financiera
   return false;
 }
 function puedeVerNominaMensual() {
@@ -10924,7 +10951,7 @@ function saveNominaFormato() {
   if (file.size > 15*1024*1024) { showNotif('El archivo supera los 15 MB permitidos','error'); return; }
 
   const areaNombre = SC.user?.role === 'lider_area'
-    ? (SC.areas.find(a => String(a.id) === String(SC.user?.areaId))?.name || 'Financiera')
+    ? (SC.areas.find(a => String(a.id) === '5')?.name || 'Financiera')
     : 'Recursos Humanos';
 
   const reader = new FileReader();
@@ -11217,6 +11244,13 @@ async function cargarPerfil() {
   const p = perfiles && perfiles[0];
   if (!p) return null;
   if (p.activo === false) return null;   // cuenta desactivada
+  // Todas las áreas que lidera (titular o encargado) — supabase_lider_multiarea.sql
+  let areas = [], areasTipo = {};
+  if (p.rol === 'lider_area') {
+    const r = await sbFetch('rpc/mis_areas_lider', 'POST', {});
+    if (Array.isArray(r)) r.forEach(x => { areas.push(String(x.area_id)); areasTipo[String(x.area_id)] = x.tipo; });
+    if (p.area_id && !areas.includes(String(p.area_id))) areas.unshift(String(p.area_id));
+  }
 
   const NOMBRE_ROL = {
     superadmin:'Super Admin', analista_rrhh:'Analista RRHH', lider_rrhh:'Líder RRHH',
@@ -11237,6 +11271,8 @@ async function cargarPerfil() {
     roleName: NOMBRE_ROL[p.rol] || p.rol,
     canWrite: !['gerencia'].includes(p.rol),
     areaId:   p.area_id || null,
+    areas,                       // ['5','3'] — todas sus áreas de líder
+    areasTipo,                   // { '5':'titular', '3':'encargo' }
     empId:    empId || null,
     cedula:   p.cedula || '',
     debeCambiarPassword: p.debe_cambiar_password === true,

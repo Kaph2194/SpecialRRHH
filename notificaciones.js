@@ -57,9 +57,12 @@ async function cargarNotificaciones() {
   // Alertas por rol y por área (supabase_pesv_autoevaluacion.sql)
   const rol = SC.user.role;
   if (rol === 'gerencia' || rol === 'superadmin') filtros.push(`para_rol.eq.${rol}`);
-  if (rol === 'lider_area' && SC.user.areaId != null && SC.user.areaId !== '') {
-    filtros.push(`para_rol.eq.area-${SC.user.areaId}`);
-    if (String(SC.user.areaId) === '14') filtros.push('para_rol.eq.hseq');
+  if (rol === 'lider_area') {
+    // Un líder puede tener varias áreas (titular o encargado)
+    const areas = typeof scMisAreas === 'function' ? scMisAreas()
+      : (SC.user.areaId != null && SC.user.areaId !== '' ? [String(SC.user.areaId)] : []);
+    areas.forEach(a => filtros.push(`para_rol.eq.area-${a}`));
+    if (areas.includes('14')) filtros.push('para_rol.eq.hseq');
   }
   if (!filtros.length) return;
   const q = `?select=*&or=(${filtros.join(',')})&order=created_at.desc&limit=40`;

@@ -42,10 +42,11 @@ function sigPuedeGestionar(key) {
   if (r === 'superadmin') return true;
   if (r === 'analista_rrhh' || r === 'lider_rrhh') return key === 'rrhh';
   // Gerencia es de solo lectura: consulta todo y delega (gerencia.js)
-  if (r === 'lider_area') return SC.user?.areaId != null && SC.user.areaId !== '' && key === 'area-' + SC.user.areaId;
+  // Líder: cada una de sus áreas (puede liderar varias)
+  if (r === 'lider_area') return /^area-/.test(key || '') && typeof scEsMiArea === 'function' && scEsMiArea(key.slice(5));
   return false;
 }
-function sigPuedeVer() { return sigVeTodo() || (sigRol() === 'lider_area' && SC.user?.areaId != null && SC.user.areaId !== ''); }
+function sigPuedeVer() { return sigVeTodo() || (sigRol() === 'lider_area' && typeof scMisAreas === 'function' && scMisAreas().length > 0); }
 window.sigPuedeVer = sigPuedeVer;
 window.sigPuedeGestionar = sigPuedeGestionar;
 
@@ -60,7 +61,7 @@ function sigAreas() {
     base.push({ key: 'area-' + a.id, nombre: a.name, icon: a.icon || '📁' });
   });
   if (sigVeTodo()) return base;
-  return base.filter(a => a.key === 'area-' + SC.user?.areaId);
+  return base.filter(a => sigPuedeGestionar(a.key));
 }
 const sigAreaNombre = k => sigAreas().find(a => a.key === k)?.nombre || (SC.areas || []).find(a => 'area-' + a.id === k)?.name || k;
 const sigTipo = k => SIG_TIPOS.find(t => t.k === k) || SIG_TIPOS[SIG_TIPOS.length - 1];
