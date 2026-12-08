@@ -115,7 +115,7 @@ function lrElegir(id) {
   if (!LR_GESTIONA()) { showNotif('Solo RRHH o el Super Admin eligen líderes de área', 'error'); return; }
   const t = LR.pendientes.find(x => x.id === id);
   if (!t) { showNotif('Esta tarea ya no está pendiente', 'error'); return; }
-  const otros = LR.lideres.filter(l => l.rol === 'lider_area' && String(l.area_id) === String(t.area_id));
+  const otros = LR.lideres.filter(l => l.rol === 'lider_area' && (l.areas || [l.area_id]).map(String).includes(String(t.area_id)));
   const activos = SC.empleados.filter(e => (e.status || 'activo') === 'activo').sort((a, b) => a.name.localeCompare(b.name, 'es'));
   const delArea = activos.filter(e => String(e.areaId) === String(t.area_id)), otrosEmp = activos.filter(e => String(e.areaId) !== String(t.area_id));
   const opt = e => `<option value="${e.id}" data-txt="${lrEsc((e.name + ' ' + (e.cargo || '') + ' ' + (e.cedula || '')).toLowerCase())}">${lrEsc(e.name)}${e.cargo ? ' · ' + lrEsc(e.cargo) : ''}</option>`;
@@ -207,7 +207,7 @@ window.lrDescartar = lrDescartar; window.lrConfirmarDescarte = lrConfirmarDescar
       nota: 'El líder anterior se retiró o su cuenta fue desactivada. La tarea sigue pendiente hasta asignar el nuevo líder.', items });
     if (actuar) {
       const sinCorreo = LR.lideres.filter(l => l.correo_corporativo === false).map(l => ({
-        empId: null, titulo: l.nombre, sub: l.rol === 'gerencia' ? 'Gerencia' : l.rol === 'lider_rrhh' ? 'Líder RRHH' : `Líder · ${lrAreaTxt(l.area_id)}`,
+        empId: null, titulo: l.nombre, sub: l.rol === 'gerencia' ? 'Gerencia' : l.rol === 'lider_rrhh' ? 'Líder RRHH' : `Líder · ${(l.areas && l.areas.length ? l.areas : [l.area_id]).map(lrAreaTxt).join(', ')}`,
         extra: `Hoy se invita a ${l.email}`, dias: null,
         acciones: `<button class="btn btn-ghost btn-sm" onclick="lrPedirCorreo('${l.user_id}', ${lrEsc(JSON.stringify(l.nombre))})">📧 Registrar</button>`,
       }));

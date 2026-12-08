@@ -72,7 +72,7 @@ async function renderLideresArea(sinRecargar) {
   const lista = LA.filtro === 'atencion' ? est.filter(x => x.e.atencion) : est;
   root.innerHTML = `
     <div class="vz-head">
-      <h2>Líderes por área<small>Líder titular y suplentes · si el titular no está, el primer suplente disponible asume como encargado automáticamente</small></h2>
+      <h2>Líderes por área<small>Líder titular y suplentes de cada área · una persona puede liderar varias áreas · si el titular no está, el primer suplente disponible de esa área asume como encargado</small></h2>
       <div class="vz-head-actions">${VZ.toggle(LA.filtro, [{ k: 'todas', t: 'Todas' }, { k: 'atencion', t: '⚠️ Requieren atención' }], 'laFiltrar')}
         <button class="btn btn-ghost btn-sm" onclick="laCSV()">⬇️ CSV</button></div>
     </div>
@@ -87,16 +87,28 @@ window.renderLideresArea = renderLideresArea;
 function laFiltrar(k) { LA.filtro = k; renderLideresArea(true); }
 window.laFiltrar = laFiltrar;
 
+// Otras áreas que lidera la persona (titular o encargada)
+function laOtrasAreas(userId, areaId) {
+  const tit = LA.filas.filter(r => r.tipo === 'titular' && r.user_id === userId && String(r.area_id) !== String(areaId)).map(r => r.area_id);
+  const enc = LA.encargos.filter(x => x.estado === 'activo' && x.suplente_user_id === userId && String(x.area_id) !== String(areaId)).map(x => x.area_id);
+  return { tit, enc };
+}
+
 function laTarjeta(a, e) {
   const g = laGestiona();
-  const persona = (r, extra = '') => `<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #eef1f7;font-size:12px;flex-wrap:wrap">
-      <div style="flex:1;min-width:140px"><b>${extra}${laEsc(r.nombre)}</b><div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis">${laEsc(r.correo || '')}</div></div>
+  const persona = (r, extra = '') => {
+    const o = laOtrasAreas(r.user_id, a.id);
+    const otras = [...o.tit.map(id => laAreaTxt(id)), ...o.enc.map(id => laAreaTxt(id) + ' (encargo)')];
+    return `<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #eef1f7;font-size:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:140px"><b>${extra}${laEsc(r.nombre)}</b><div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis">${laEsc(r.correo || '')}</div>
+        ${otras.length ? `<div class="text-xs" style="color:#4f46e5">También lidera: ${laEsc(otras.join(' · '))}</div>` : ''}</div>
       ${r.encargado ? '<span class="vz-chip c-purple">Encargado</span>' : ''}
       ${r.ausencia ? `<span class="vz-chip c-amber">${LA_MOTIVO[r.ausencia] || laEsc(r.ausencia)}${r.ausencia_hasta ? ' · hasta ' + laFecha(r.ausencia_hasta) : ''}</span>` : ''}
       ${g ? (r.tipo === 'titular'
-        ? `<button class="btn btn-ghost btn-sm" title="Quitar como líder" onclick="laQuitarTitular('${r.user_id}')">✕</button>`
+        ? `<button class="btn btn-ghost btn-sm" title="Quitar como líder de esta área" onclick="laQuitarTitular('${r.user_id}','${a.id}')">✕</button>`
         : `<button class="btn btn-ghost btn-sm" title="Subir" onclick="laMover('${r.ref_id}',-1)">↑</button><button class="btn btn-ghost btn-sm" title="Bajar" onclick="laMover('${r.ref_id}',1)">↓</button><button class="btn btn-ghost btn-sm" title="Quitar suplente" onclick="laQuitarSuplente('${r.ref_id}')">✕</button>`) : ''}
     </div>`;
+  };
   const colores = { green: '#16a34a', purple: '#7c3aed', amber: '#f59e0b', red: '#dc2626' };
   return `<div class="glass-card" style="padding:14px 16px;border-left:4px solid ${colores[e.c]}">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:6px">
@@ -138,7 +150,7 @@ function laFormPersona(tipo, areaId) {
   const esTit = tipo === 'titular';
   gdModal(`${esTit ? '👤 Líder titular' : '👥 Nuevo suplente'} · ${laAreaTxt(areaId)}`, `
     <div class="text-sm" style="margin-bottom:10px">${esTit
-      ? 'El líder titular gestiona el equipo del área (aprobaciones, novedades, comité).'
+      ? 'El líder titular gestiona el equipo del área (aprobaciones, novedades, comité). Una persona puede ser titular de varias áreas: conserva las que ya lidera.'
       : `Si el titular no está, el suplente asume automáticamente como encargado del área. Quedará como suplente <b>${e.suplentes.length + 1}°</b>.`}</div>
     <div class="form-group"><label class="form-label">Colaborador *</label>
       <input class="form-input mb-2" placeholder="🔍 Buscar por nombre, cargo o cédula…" oninput="laFiltrarOpc(this.value)">
@@ -183,11 +195,14 @@ async function laGuardarPersona(tipo, areaId) {
 }
 window.laGuardarPersona = laGuardarPersona;
 
-async function laQuitarTitular(userId) {
-  const t = LA.filas.find(r => r.tipo === 'titular' && r.user_id === userId); if (!t) return;
-  const motivo = prompt(`¿Por qué deja de ser líder ${t.nombre}?\n(Si el área queda sin líder se crea la tarea de reemplazo y el suplente asume mientras tanto.)`, 'Cambio de cargo');
+async function laQuitarTitular(userId, areaId) {
+  const t = LA.filas.find(r => r.tipo === 'titular' && r.user_id === userId && (areaId == null || String(r.area_id) === String(areaId))); if (!t) return;
+  const otras = laOtrasAreas(userId, t.area_id).tit;
+  const motivo = prompt(`¿Por qué deja de ser líder de ${laAreaTxt(t.area_id)} ${t.nombre}?`
+    + (otras.length ? `\n(Sigue como líder de ${otras.map(laAreaTxt).join(', ')}.)` : '')
+    + `\n(Si el área queda sin líder se crea la tarea de reemplazo y el suplente asume mientras tanto.)`, 'Cambio de cargo');
   if (motivo === null) return;
-  const r = await lrRpc('quitar_lider_area', { p_user: userId, p_motivo: motivo || 'retirado del cargo' });
+  const r = await lrRpc('quitar_lider_area', { p_user: userId, p_motivo: motivo || 'retirado del cargo', p_area: String(t.area_id) });
   if (!r.ok) { showNotif(r.error, 'error'); return; }
   showNotif(`${t.nombre} ya no es líder de ${laAreaTxt(t.area_id)}`); renderLideresArea();
 }
@@ -229,10 +244,12 @@ window.laCSV = laCSV;
 async function laAvisoEncargo() {
   if (SC.user?.role !== 'lider_area' || !SC.user?.id) return;
   const r = await sbFetch('areas_encargos', 'GET', null, `?suplente_user_id=eq.${encodeURIComponent(SC.user.id)}&estado=eq.activo&select=*`);
-  const enc = Array.isArray(r) && r[0]; if (!enc) return;
-  SC.user.encargo = enc;
-  const rol = document.getElementById('sf-role'); if (rol) rol.textContent = 'Líder encargado';
-  showNotif(`👥 Estás encargado como líder de ${laAreaTxt(enc.area_id)}${enc.hasta ? ' hasta el ' + laFecha(enc.hasta) : ''}.`);
+  const encs = Array.isArray(r) ? r : []; if (!encs.length) return;
+  SC.user.encargo = encs[0]; SC.user.encargos = encs;
+  // Solo encargado (sin áreas propias como titular)
+  const titular = Object.values(SC.user.areasTipo || {}).includes('titular');
+  const rol = document.getElementById('sf-role'); if (rol) rol.textContent = titular ? 'Líder de área · con encargo' : 'Líder encargado';
+  showNotif(`👥 Estás encargado como líder de ${encs.map(e => laAreaTxt(e.area_id) + (e.hasta ? ' (hasta el ' + laFecha(e.hasta) + ')' : '')).join(', ')}.`);
 }
 window.laAvisoEncargo = laAvisoEncargo;
 window.LA = LA;

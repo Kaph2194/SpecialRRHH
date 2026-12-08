@@ -24,7 +24,9 @@ const gdEsGerencia = () => ['gerencia', 'superadmin', 'lider_rrhh', 'analista_rr
 const gdPuedeDelegar = gdEsGerencia;
 // Área propia del usuario (para avanzar / marcar cumplidas sus tareas)
 const gdMiArea = () => { const r = SC.user?.role; return r === 'lider_area' ? 'area-' + SC.user.areaId : ['analista_rrhh', 'lider_rrhh'].includes(r) ? 'rrhh' : null; };
-const gdEsDeMiArea = d => SC.user?.role === 'superadmin' || d.area_key === gdMiArea();
+// Todas las áreas propias (un líder puede liderar varias)
+const gdMisAreas = () => SC.user?.role === 'lider_area' && typeof scMisAreas === 'function' ? scMisAreas().map(a => 'area-' + a) : [gdMiArea()].filter(Boolean);
+const gdEsDeMiArea = d => SC.user?.role === 'superadmin' || gdMisAreas().includes(d.area_key);
 window.gdPuedeDelegar = gdPuedeDelegar;
 const gdAbierta = d => ['asignada', 'en_progreso', 'devuelta'].includes(d.estado);
 const gdVencida = d => gdAbierta(d) && d.fecha_limite && d.fecha_limite < gdHoy();
@@ -185,7 +187,7 @@ function gdKanban(lista, modo) {
     if (gdEsGerencia() && d.estado === 'cumplida')
       actions = `<button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','validada')">✅ Validar</button><button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','devuelta')">↩️ Devolver</button>`;
     // El área dueña de la tarea la avanza (RRHH también es un área: 'rrhh')
-    if (d.area_key === gdMiArea() || (modo === 'area' && !gdEsGerencia())) {
+    if (gdMisAreas().includes(d.area_key) || (modo === 'area' && !gdEsGerencia())) {
       if (d.estado === 'asignada' || d.estado === 'devuelta') actions += `<button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','en_progreso')">▶ ${d.estado === 'devuelta' ? 'Retomar' : 'Iniciar'}</button>`;
       if (gdAbierta(d)) actions += `<button class="btn btn-ghost btn-sm" onclick="gdCambiarEstado('${d.id}','cumplida')">✅ Cumplida</button>`;
     }
@@ -367,7 +369,7 @@ window.gdInforme = gdInforme;
 // ═══════════════════════════════════════════════════════════════
 function gdPuedeVerTareas() {
   const r = SC.user?.role;
-  return ['superadmin', 'gerencia', 'analista_rrhh', 'lider_rrhh'].includes(r) || (r === 'lider_area' && SC.user?.areaId != null && SC.user.areaId !== '');
+  return ['superadmin', 'gerencia', 'analista_rrhh', 'lider_rrhh'].includes(r) || (r === 'lider_area' && gdMisAreas().length > 0);
 }
 window.gdPuedeVerTareas = gdPuedeVerTareas;
 
@@ -379,8 +381,8 @@ async function renderDelegaciones(sinRecargar) {
   if (!sinRecargar) { root.innerHTML = '<div class="vz-empty">Cargando tareas…</div>'; await gdCargar(); }
   if (!GD.ok) { root.innerHTML = `<div class="glass-card p-4" style="border-left:4px solid var(--amber)"><b>La delegación de tareas aún no está activada.</b><div class="text-sm text-muted mt-2">Ejecuta <code>supabase_capacitacion_gerencia.sql</code> en Supabase → SQL Editor.</div></div>`; return; }
   // Supabase ya filtra por área (RLS); se refuerza aquí para que cada área vea solo lo suyo
-  const miArea = gdMiArea(), delega = gdEsGerencia();
-  const lista = delega ? GD.delegs : miArea ? GD.delegs.filter(d => d.area_key === miArea) : GD.delegs;
+  const misAreas = gdMisAreas(), delega = gdEsGerencia();
+  const lista = delega ? GD.delegs : misAreas.length ? GD.delegs.filter(d => misAreas.includes(d.area_key)) : GD.delegs;
   const abiertas = lista.filter(gdAbierta), venc = lista.filter(gdVencida);
   const kpis = [
     VZ.kpi({ label: 'Tareas abiertas', value: VZ.num(abiertas.length), icon: '📥', tone: 'purple' }),

@@ -402,7 +402,7 @@ function pesvTablero(el, ev) {
   ].join('');
   const fases = g.porFase.map(f => `
     <div class="vz-span-3 pesv-fase" style="background:linear-gradient(135deg, ${f.color}, ${f.color}cc)" onclick="PV.filtroFase='${f.key}';renderPESV('evaluacion')">
-      <h4>${f.key} · ${f.nombre}</h4><div class="big">${VZ.num(f.pct, 0)}%</div>
+      <h4>${f.key} · ${escH(f.nombre)}</h4><div class="big">${VZ.num(f.pct, 0)}%</div>
       <div style="font-size:11px;opacity:.9">${f.desc} · ${f.nPasos} pasos</div>${VZ.progress(f.pct, '#fff')}
     </div>`).join('');
   const aplican = PESV_PASOS.filter(p => g.porPaso[p.n].aplica);
@@ -440,13 +440,13 @@ function pesvEvaluacion(el, ev) {
   const f = PV.filtroFase || 'todas';
   const pills = `<div class="vz-pills mb-3">
     <button class="vz-pill ${f === 'todas' ? 'on' : ''}" onclick="PV.filtroFase='todas';renderPESV('evaluacion')">Todas las fases</button>
-    ${PESV_FASES.map(x => `<button class="vz-pill ${f === x.key ? 'on' : ''}" onclick="PV.filtroFase='${x.key}';renderPESV('evaluacion')">${x.key} · ${x.nombre}</button>`).join('')}</div>`;
+    ${PESV_FASES.map(x => `<button class="vz-pill ${f === x.key ? 'on' : ''}" onclick="PV.filtroFase='${x.key}';renderPESV('evaluacion')">${x.key} · ${escH(x.nombre)}</button>`).join('')}</div>`;
   const bloques = PESV_FASES.filter(x => f === 'todas' || f === x.key).map(fase => {
     const pasos = PESV_PASOS.filter(p => p.n >= fase.pasos[0] && p.n <= fase.pasos[1]);
     return `<div style="margin-bottom:18px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
         <span style="width:10px;height:10px;border-radius:3px;background:${fase.color}"></span>
-        <b style="color:var(--navy);font-size:13px">${fase.key} · ${fase.nombre}</b><span class="text-xs text-muted">${fase.desc}</span></div>
+        <b style="color:var(--navy);font-size:13px">${fase.key} · ${escH(fase.nombre)}</b><span class="text-xs text-muted">${fase.desc}</span></div>
       ${pasos.map(p => {
         const c = g.porPaso[p.n];
         if (!c.aplica) return `<div class="pesv-paso-row is-off"><div class="pesv-num" style="background:#94a3b8">${p.n}</div>
@@ -548,7 +548,7 @@ function pesvAbrirPaso(n) {
     ${sig !== n ? `<button class="btn btn-primary btn-sm" onclick="pesvAbrirPaso(${sig})">Paso ${sig} →</button>` : ''}</div>`;
   pesvModal(`Paso ${n} · ${p.titulo}`, `
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
-      <span class="vz-chip" style="background:${fase.color};color:#fff">${fase.key} · ${fase.nombre}</span>
+      <span class="vz-chip" style="background:${fase.color};color:#fff">${fase.key} · ${escH(fase.nombre)}</span>
       <span class="vz-chip">${PESV_NIVEL_TXT[p.nivel]}</span>
       <span class="vz-chip" style="background:${pesvColorPct(c.pct)};color:#fff">${c.pct == null ? 'Sin calificar' : VZ.num(c.pct, 0) + '% cumplimiento'}</span>
       ${editar ? `<span style="flex:1"></span><button class="btn btn-ghost btn-sm" onclick="pesvMarcarTodo(${n})">Marcar todo "Cumple"</button>` : ''}
@@ -1002,7 +1002,7 @@ function pesvPasos(el, ev) {
     <div style="margin-bottom:18px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
         <span style="width:10px;height:10px;border-radius:3px;background:${f.color}"></span>
-        <b style="color:var(--navy);font-size:13px">${f.key} · ${f.nombre}</b>
+        <b style="color:var(--navy);font-size:13px">${f.key} · ${escH(f.nombre)}</b>
         <span class="text-xs text-muted">${f.desc} · pasos ${f.pasos[0]} a ${f.pasos[1]} · ${VZ.num(g.porFase.find(x => x.key === f.key).pct, 0)}%</span></div>
       <div class="pesv-grid">${PESV_PASOS.filter(p => p.n >= f.pasos[0] && p.n <= f.pasos[1]).map(tarjeta).join('')}</div>
     </div>`).join('');

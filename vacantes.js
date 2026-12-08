@@ -140,7 +140,7 @@ function vcTarjeta(v) {
   return `<div class="glass-card" style="padding:14px 16px;border-left:4px solid ${colores[e.c]};${v.estado === 'archivada' ? 'opacity:.8' : ''}">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
       <div style="min-width:0"><div style="font-weight:700;font-size:15px;color:var(--navy)">${vcEsc(v.cargo)}</div>
-        <div class="text-xs text-muted">${vcEsc(area ? `${area.icon || ''} ${area.name}` : 'Sin área')}${emp ? ' · ' + vcEsc(emp.name) : ' · Cualquier empresa del grupo'}</div></div>
+        <div class="text-xs text-muted">${vcEsc(area ? `${area.icon || ''} ${escH(area.name)}` : 'Sin área')}${emp ? ' · ' + vcEsc(emp.name) : ' · Cualquier empresa del grupo'}</div></div>
       <span class="vz-chip c-${e.c}">${e.icon} ${e.t}</span></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;margin:10px 0 4px"><span><b>${r.contratado}</b> de <b>${v.total}</b> cupo(s) cubiertos</span><span class="text-muted">${pct}%</span></div>
     ${VZ.progress(pct, pct >= 100 ? '#16a34a' : '#2563eb')}

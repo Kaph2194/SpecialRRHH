@@ -37,6 +37,8 @@ const cmVencido = c => cmAbierto(c) && c.fecha_compromiso < cmHoy();
 const cmEsMio = c => (c.responsables || []).some(r => r.user_id === SC.user?.id);
 const cmFecha = f => f ? new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const cmAreaNombre = id => (SC.areas || []).find(a => String(a.id) === String(id))?.name || '';
+// Un líder puede tener varias áreas: "Taller, Bodega"
+const cmAreasLider = l => (l.areas && l.areas.length ? l.areas : [l.area_id]).map(cmAreaNombre).filter(Boolean).join(', ');
 const cmId = p => p + Date.now() + Math.random().toString(36).slice(2, 6);
 const cmJson = (v, d) => { try { return typeof v === 'string' ? JSON.parse(v) : (v ?? d); } catch (e) { return d; } };
 const cmSumarDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -280,9 +282,9 @@ function cmChecklistLideres(prefijo, marcados = []) {
   if (!CM.lideres.length) return '<div class="text-xs text-muted">No se pudo cargar la lista de líderes (revisa que se haya ejecutado supabase_comite_lideres.sql).</div>';
   return `<input class="form-input mb-2" placeholder="🔍 Buscar líder…" oninput="cmFiltrarChecks('${prefijo}', this.value)">
     <div style="max-height:210px;overflow:auto;border:1px solid #e5e9f2;border-radius:8px;padding:6px">
-    ${CM.lideres.map(l => `<label class="${prefijo}-item" data-txt="${VZ.esc((l.nombre + ' ' + l.email + ' ' + cmAreaNombre(l.area_id)).toLowerCase())}" style="display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12px">
+    ${CM.lideres.map(l => `<label class="${prefijo}-item" data-txt="${VZ.esc((l.nombre + ' ' + l.email + ' ' + cmAreasLider(l)).toLowerCase())}" style="display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12px">
       <input type="checkbox" class="${prefijo}-chk" value="${l.user_id}" ${marcados.includes(l.user_id) ? 'checked' : ''}>
-      <span style="flex:1"><b>${VZ.esc(l.nombre)}</b> <span class="text-muted">· ${VZ.esc(l.rol === 'gerencia' ? 'Gerencia' : l.rol === 'lider_rrhh' ? 'Recursos Humanos' : cmAreaNombre(l.area_id) || 'Líder de área')}</span></span>
+      <span style="flex:1"><b>${VZ.esc(l.nombre)}</b> <span class="text-muted">· ${VZ.esc(l.rol === 'gerencia' ? 'Gerencia' : l.rol === 'lider_rrhh' ? 'Recursos Humanos' : cmAreasLider(l) || 'Líder de área')}</span></span>
       <span class="text-xs ${l.correo_corporativo === false ? '' : 'text-muted'}" ${l.correo_corporativo === false ? 'style="color:#b45309" title="Sin correo corporativo registrado: se invitará a este correo"' : ''}>${l.correo_corporativo === false ? '⚠️ ' : ''}${VZ.esc(l.email)}</span></label>`).join('')}</div>
     ${CM.lideres.some(l => l.correo_corporativo === false) ? `<div class="text-xs" style="color:#b45309;margin-top:4px">⚠️ ${CM.lideres.filter(l => l.correo_corporativo === false).length} líder(es) aún no registran su correo corporativo; la plataforma se los pide al iniciar sesión.</div>` : ''}
     <div class="flex gap-2 mt-1"><a href="#" class="text-xs" onclick="document.querySelectorAll('.${prefijo}-chk').forEach(c=>c.checked=true);return false">Marcar todos</a> · <a href="#" class="text-xs" onclick="document.querySelectorAll('.${prefijo}-chk').forEach(c=>c.checked=false);return false">Ninguno</a></div>`;

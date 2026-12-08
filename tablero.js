@@ -258,9 +258,8 @@ function tbRenderKanbanDisciplinarios() {
   if (!kb || TB_VISTA_DISC !== 'kanban') return;
   const vis = (SC.disciplinarios || []).filter(d => {
     if (SC.user?.role !== 'lider_area') return true;
-    const a = SC.user?.areaId != null && SC.user.areaId !== '' ? String(SC.user.areaId) : null;
-    if (!a) return false;
-    return tbVis(d.empId) || String(d.areaIdSolicitante || '') === a || String(d.liderOtraAreaId || '') === a;
+    if (!scMisAreas().length) return false;
+    return tbVis(d.empId) || scEsMiArea(d.areaIdSolicitante) || scEsMiArea(d.liderOtraAreaId) || d.liderOtraAreaId === SC.user?.id;
   });
   kb.innerHTML = tbKanbanDisciplinarios(vis, { limit: 40 });
 }

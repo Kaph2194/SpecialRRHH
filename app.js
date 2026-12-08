@@ -1,3 +1,10 @@
+// Escapa texto antes de insertarlo en HTML (nombres, descripciones, motivos…):
+// evita que un texto con etiquetas o código se ejecute en la pantalla de otro usuario.
+function escH(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+window.escH = escH;
+
 function openVacDetailAdmin(empId) {
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) return;
@@ -7,7 +14,7 @@ function openVacDetailAdmin(empId) {
   if (!el) return;
   let html = `<div class="flex items-center gap-3 mb-4">
     <div class="emp-detail-avatar" style="width:48px;height:48px;font-size:18px">${emp.name[0]}</div>
-    <div><div style="font-weight:700;font-size:16px;color:var(--navy)">${emp.name}</div><div class="text-sm text-muted">${emp.cargo}</div></div>
+    <div><div style="font-weight:700;font-size:16px;color:var(--navy)">${escH(emp.name)}</div><div class="text-sm text-muted">${escH(emp.cargo)}</div></div>
   </div>`;
   if (!vacs.length) { html += '<div class="text-muted text-sm">Sin períodos registrados.</div>'; }
   vacs.forEach(v => {
@@ -15,7 +22,7 @@ function openVacDetailAdmin(empId) {
       <div>
         <div style="font-weight:600">🏖 ${v.inicio} → ${v.fin}</div>
         <div class="text-sm text-muted">${v.dias} días · Solicitado: ${v.fechaSolicitud}</div>
-        ${v.obs?`<div class="text-sm">${v.obs}</div>`:''}
+        ${v.obs?`<div class="text-sm">${escH(v.obs)}</div>`:''}
       </div>
       <div class="flex items-center gap-2">
         ${statusBadge(v.estado)}
@@ -1139,8 +1146,15 @@ function esRRHHoAdmin() {
 // El líder de HSEQ (área 14) NO gestiona personal: solo su portal de
 // empleado y la carga de documentos a la bodega documental.
 function esLiderHSEQ() {
-  return SC.user?.role === 'lider_area' && String(SC.user?.areaId) === '14';
+  return SC.user?.role === 'lider_area' && scEsMiArea('14');
 }
+// Solo lidera HSEQ: menú reducido (portal, bodega, HSEQ & SIG). Si además lidera
+// otra área ve el menú de líder completo más lo de HSEQ.
+function esSoloLiderHSEQ() {
+  const a = scMisAreas();
+  return SC.user?.role === 'lider_area' && a.length === 1 && a[0] === '14';
+}
+window.esSoloLiderHSEQ = esSoloLiderHSEQ;
 // Solo RRHH y superadmin editan o eliminan documentos de la bodega
 function puedeEditarBodega() { return esRRHHoAdmin(); }
 function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ(); }
@@ -1163,12 +1177,26 @@ window.puedeEditarEmpleado    = puedeEditarEmpleado;
 // ─── VISIBILIDAD POR ÁREA (fail-closed) ───────────────────
 // Un líder de área SOLO ve registros de empleados de su área.
 // Si el líder no tiene areaId asignado, NO ve nada (antes veía todo).
+// Un líder puede tener varias áreas (titular o encargado): SC.user.areas
+// (supabase_lider_multiarea.sql). SC.user.areaId es el área principal.
+function scMisAreas() {
+  if (SC.user?.role !== 'lider_area') return [];
+  const s = new Set((SC.user.areas || []).map(String));
+  if (SC.user.areaId != null && SC.user.areaId !== '') s.add(String(SC.user.areaId));
+  return [...s];
+}
+function scEsMiArea(id) { return id != null && id !== '' && scMisAreas().includes(String(id)); }
+// Nombre de las áreas del líder ("Taller · Bodega")
+function scMisAreasTxt() {
+  return scMisAreas().map(id => SC.areas.find(a => String(a.id) === id)?.name || `Área ${id}`).join(' · ');
+}
+window.scMisAreas = scMisAreas; window.scEsMiArea = scEsMiArea; window.scMisAreasTxt = scMisAreasTxt;
+
 function empVisibleParaUsuario(empId) {
   if (SC.user?.role !== 'lider_area') return true;
-  const a = SC.user?.areaId != null && SC.user.areaId !== '' ? String(SC.user.areaId) : null;
-  if (!a) return false; // sin área asignada → sin acceso
+  if (!scMisAreas().length) return false; // sin área asignada → sin acceso
   const e = SC.empleados.find(x => x.id === empId);
-  return !!e && String(e.areaId) === a;
+  return !!e && scEsMiArea(e.areaId);
 }
 
 // Vistas permitidas para líder de área (lista blanca de navegación)
@@ -1198,7 +1226,7 @@ function buildSidebar() {
   // Lider de área: vista reducida — SIN módulos globales (Candidatos, Vacantes, Bodega, Dashboard)
   if (u.role === 'lider_area') {
     // Líder HSEQ: acceso de empleado + bodega documental (solo cargar)
-    if (esLiderHSEQ()) {
+    if (esSoloLiderHSEQ()) {
       if (u.empId) addNavItem(nav, '🏠', 'Mi Portal', 'portal');
       addNavSep(nav, 'DOCUMENTOS');
       addNavItem(nav, '🗄', 'Bodega Documental', 'bodega');
@@ -1225,8 +1253,14 @@ function buildSidebar() {
     addNavSep(nav, 'NÓMINA');
     addNavItem(nav, '📋', 'Mi Malla de Turnos', 'malla-area');
     // Solo el líder del área Financiera (Finanzas & Contabilidad) sube formatos mensuales de nómina
-    if (String(u.areaId) === '5') {
+    if (scEsMiArea('5')) {
       addNavItem(nav, '💰', 'Formatos de Nómina', 'nomina-formatos');
+    }
+    // Lidera también HSEQ (área 14): bodega documental y módulo HSEQ
+    if (esLiderHSEQ()) {
+      addNavSep(nav, 'DOCUMENTOS');
+      addNavItem(nav, '🗄', 'Bodega Documental', 'bodega');
+      if (typeof agregarNavHSEQ === 'function') agregarNavHSEQ(nav);
     }
     if (typeof agregarNavBuzon === 'function') agregarNavBuzon(nav);
     if (typeof agregarNavComites === 'function') agregarNavComites(nav);
@@ -1338,10 +1372,11 @@ function showView(viewId) {
   // candidatos, bodega, descuentos, etc. por enlaces residuales o consola)
   if (SC.user?.role === 'lider_area') {
     let permitidas = [...VISTAS_LIDER_AREA];
-    if (String(SC.user?.areaId) === '5')  permitidas.push('nomina-formatos'); // solo líder Financiera
+    if (scEsMiArea('5'))  permitidas.push('nomina-formatos'); // solo líder Financiera
     // Líder HSEQ: su portal, la bodega y su propio módulo (HSEQ & SIG)
-    if (String(SC.user?.areaId) === '14') permitidas = ['portal','portal-retirado','bodega',
-      'hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones'];
+    const vistasHSEQ = ['portal','portal-retirado','bodega','hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones'];
+    if (esSoloLiderHSEQ()) permitidas = vistasHSEQ;
+    else if (esLiderHSEQ()) permitidas = [...new Set([...permitidas, ...vistasHSEQ])];
     if (!permitidas.includes(viewId)) viewId = 'empleados';
   }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -1457,30 +1492,30 @@ function populateSelects() {
   // Areas for empleado modal
   const emArea = document.getElementById('em-area');
   emArea.innerHTML = '<option value="">Seleccionar área...</option>';
-  SC.areas.forEach(a => emArea.insertAdjacentHTML('beforeend', `<option value="${a.id}">${a.icon} ${a.name}</option>`));
+  SC.areas.forEach(a => emArea.insertAdjacentHTML('beforeend', `<option value="${a.id}">${a.icon} ${escH(a.name)}</option>`));
 
   // Areas for candidato
   const cArea = document.getElementById('c-area');
   cArea.innerHTML = '<option value="">Seleccionar área...</option>';
-  SC.areas.forEach(a => cArea.insertAdjacentHTML('beforeend', `<option value="${a.id}">${a.icon} ${a.name}</option>`));
+  SC.areas.forEach(a => cArea.insertAdjacentHTML('beforeend', `<option value="${a.id}">${a.icon} ${escH(a.name)}</option>`));
 
   // Filter area on empleados view
   const fa = document.getElementById('filter-area');
   fa.innerHTML = '<option value="">Todas las áreas</option>';
-  SC.areas.forEach(a => fa.insertAdjacentHTML('beforeend', `<option value="${a.id}">${a.name}</option>`));
+  SC.areas.forEach(a => fa.insertAdjacentHTML('beforeend', `<option value="${a.id}">${escH(a.name)}</option>`));
 
   // Empresas in modals
   ['em-empresa','c-empresa'].forEach(id => {
     const sel = document.getElementById(id);
     if (!sel) return;
     sel.innerHTML = '<option value="">Seleccionar empresa...</option>';
-    SC.empresas.forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${e.name}</option>`));
+    SC.empresas.forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${escH(e.name)}</option>`));
   });
 
   // Filter empresa on empleados
   const fe = document.getElementById('filter-empresa');
   fe.innerHTML = '<option value="">Todas las empresas</option>';
-  SC.empresas.forEach(e => fe.insertAdjacentHTML('beforeend', `<option value="${e.id}">${e.name}</option>`));
+  SC.empresas.forEach(e => fe.insertAdjacentHTML('beforeend', `<option value="${e.id}">${escH(e.name)}</option>`));
 
   // Bodega category filter
   const bcf = document.getElementById('bodega-cat-filter');
@@ -1491,7 +1526,7 @@ function populateSelects() {
   // Doc tipos in emp doc modal
   const deTipo = document.getElementById('de-tipo');
   deTipo.innerHTML = '';
-  TIPOS_DOC_EMPLEADO.forEach(t => deTipo.insertAdjacentHTML('beforeend', `<option value="${t.id}">${t.name}${t.req?' *':''}</option>`));
+  TIPOS_DOC_EMPLEADO.forEach(t => deTipo.insertAdjacentHTML('beforeend', `<option value="${t.id}">${escH(t.name)}${t.req?' *':''}</option>`));
 }
 
 function updateEmpPositions() {
@@ -1562,7 +1597,7 @@ function renderDashboardListas() {
         <div class="empresa-dash-card">
           <div class="empresa-icon" style="background:${emp.color}">${emp.name.substring(0,2).toUpperCase()}</div>
           <div style="flex:1">
-            <div style="font-weight:600;font-size:13px;color:var(--navy)">${emp.name}</div>
+            <div style="font-weight:600;font-size:13px;color:var(--navy)">${escH(emp.name)}</div>
             <div class="text-sm text-muted">NIT: ${emp.nit}</div>
           </div>
           <div class="badge badge-navy">${count} empleados</div>
@@ -1582,8 +1617,8 @@ function renderDashboardListas() {
         rc.insertAdjacentHTML('beforeend', `
           <div class="glass-card p-4 mb-2 flex items-center gap-3">
             <div class="avatar" style="width:32px;height:32px;font-size:12px">${c.name[0]}</div>
-            <div style="flex:1"><div style="font-size:13px;font-weight:500">${c.name}</div>
-              <div class="text-sm text-muted">${c.cargo||''}</div></div>
+            <div style="flex:1"><div style="font-size:13px;font-weight:500">${escH(c.name)}</div>
+              <div class="text-sm text-muted">${escH(c.cargo||'')}</div></div>
             ${statusBadge(c.status)}
           </div>`);
       });
@@ -1601,10 +1636,9 @@ function renderEmpleados() {
 
   // Lider de área solo ve su equipo
   const esLiderArea  = SC.user?.role === 'lider_area';
-  const miAreaId     = SC.user?.areaId ? String(SC.user.areaId) : null;
 
   let filtered = SC.empleados.filter(e => {
-    if (esLiderArea && (!miAreaId || String(e.areaId) !== miAreaId)) return false;
+    if (esLiderArea && !scEsMiArea(e.areaId)) return false;
     if (q  && !e.name.toLowerCase().includes(q) && !(e.cedula||'').includes(q) && !(e.cargo||'').toLowerCase().includes(q)) return false;
     if (fa && String(e.areaId) !== fa) return false;
     if (fe && e.empresaId !== fe) return false;
@@ -1648,7 +1682,7 @@ function renderEmpleados() {
         <div style="font-weight:700;color:var(--navy);margin-bottom:6px">🕐 Horarios pendientes de ${mesNombre}</div>
         <div class="text-sm text-muted" style="margin-bottom:10px">Debes cargar o actualizar el horario de <strong>${pendientesHor.length}</strong> empleado(s) para este mes:</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px">
-          ${pendientesHor.slice(0,20).map(e => `<button class="btn btn-ghost btn-sm" onclick="openEmpleadoDetail('${e.id}');setTimeout(()=>renderEmpTab('horario'),100)" style="font-size:12px">${e.name.split(' ').slice(0,2).join(' ')} ⏱</button>`).join('')}
+          ${pendientesHor.slice(0,20).map(e => `<button class="btn btn-ghost btn-sm" onclick="openEmpleadoDetail('${e.id}');setTimeout(()=>renderEmpTab('horario'),100)" style="font-size:12px">${escH(e.name.split(' ').slice(0,2).join(' '))} ⏱</button>`).join('')}
           ${pendientesHor.length>20?`<span class="text-xs text-muted" style="align-self:center">y ${pendientesHor.length-20} más…</span>`:''}
         </div>`;
       grid.parentNode.insertBefore(aviso, grid);
@@ -1682,12 +1716,12 @@ function renderEmpleados() {
       <div class="flex items-center gap-3 mb-3">
         ${fotoEl}
         <div style="flex:1;min-width:0">
-          <div style="font-weight:600;font-size:14px;color:var(--navy)">${e.name}</div>
-          <div class="text-sm text-muted">${e.cargo}</div>
+          <div style="font-weight:600;font-size:14px;color:var(--navy)">${escH(e.name)}</div>
+          <div class="text-sm text-muted">${escH(e.cargo)}</div>
         </div>
         ${statusBadge(empStatus)}
       </div>
-      <div class="text-sm text-muted mb-1">${area?.icon||''} ${area?.name||'—'} &nbsp;·&nbsp; ${empresa?.name||'—'}</div>
+      <div class="text-sm text-muted mb-1">${area?.icon||''} ${escH(area?.name||'—')} &nbsp;·&nbsp; ${escH(empresa?.name||'—')}</div>
       <div class="text-xs text-muted mb-2" style="display:flex;gap:8px;align-items:center">
         📅 Ingreso: ${e.fechaIngreso}
         ${e.status==='retirado'&&e.fechaRetiro?`<span style="color:var(--red)">🔴 Retiro: ${e.fechaRetiro}</span>`:''}
@@ -1796,7 +1830,7 @@ function filterEmpsByEmpresa() {
   SC.empleados
     .filter(e => e.status === 'activo' && (!empresaId || e.empresaId === empresaId))
     .forEach(e => sel.insertAdjacentHTML('beforeend',
-      `<option value="${e.id}">${e.name} — ${e.cargo}</option>`));
+      `<option value="${e.id}">${escH(e.name)} — ${escH(e.cargo)}</option>`));
 }
 
 window.openEditEmpModal = openEditEmpModal;
@@ -2059,8 +2093,8 @@ function openEmpleadoDetail(empId) {
   if (!emp) return;
   // Lider de área solo puede ver empleados de su área (fail-closed)
   if (SC.user?.role === 'lider_area') {
-    if (!SC.user?.areaId || String(emp.areaId) !== String(SC.user.areaId)) {
-      showNotif('Solo puedes ver empleados de tu área', 'error'); return;
+    if (!scEsMiArea(emp.areaId)) {
+      showNotif('Solo puedes ver empleados de tus áreas', 'error'); return;
     }
   }
 
@@ -2072,12 +2106,12 @@ function openEmpleadoDetail(empId) {
     <div class="emp-detail-header-inner">
       <div class="emp-detail-avatar">${emp.name[0]}</div>
       <div class="emp-detail-info">
-        <div class="emp-detail-name">${emp.name}</div>
-        <div class="emp-detail-meta">CC: ${emp.cedula} &nbsp;·&nbsp; ${emp.email} &nbsp;·&nbsp; ${emp.phone}</div>
+        <div class="emp-detail-name">${escH(emp.name)}</div>
+        <div class="emp-detail-meta">CC: ${emp.cedula} &nbsp;·&nbsp; ${escH(emp.email)} &nbsp;·&nbsp; ${escH(emp.phone)}</div>
         <div class="emp-detail-chips mt-2">
-          <span class="badge badge-navy">${area?.icon||''} ${area?.name||'—'}</span>
-          <span class="badge badge-blue">${emp.cargo}</span>
-          <span class="empresa-chip" style="background:${empresa?.color||'var(--navy)'}20;border-color:${empresa?.color||'var(--navy)'}40;color:${empresa?.color||'var(--navy)'}">${empresa?.name||'—'}</span>
+          <span class="badge badge-navy">${area?.icon||''} ${escH(area?.name||'—')}</span>
+          <span class="badge badge-blue">${escH(emp.cargo)}</span>
+          <span class="empresa-chip" style="background:${empresa?.color||'var(--navy)'}20;border-color:${empresa?.color||'var(--navy)'}40;color:${empresa?.color||'var(--navy)'}">${escH(empresa?.name||'—')}</span>
           <span class="badge badge-grey">📅 ${emp.fechaIngreso}</span>
           <span class="badge badge-grey">Contrato: ${emp.contratoTipo}</span>
           <span class="badge badge-green">Activo</span>
@@ -2134,20 +2168,20 @@ function renderEmpTab(tab) {
       <div class="two-col mb-4">
         <div class="glass-card p-5">
           <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:14px">Información Personal</div>
-          ${infoRow('Nombre', emp.name)}
-          ${infoRow('Cédula', emp.cedula)}
-          ${infoRow('Email', emp.email||'—')}
-          ${infoRow('Teléfono', emp.phone||'—')}
-          ${infoRow('Dirección', emp.dir||'—')}
+          ${infoRow('Nombre', escH(emp.name))}
+          ${infoRow('Cédula', escH(emp.cedula))}
+          ${infoRow('Email', escH(emp.email||'—'))}
+          ${infoRow('Teléfono', escH(emp.phone||'—'))}
+          ${infoRow('Dirección', escH(emp.dir||'—'))}
         </div>
         <div class="glass-card p-5">
           <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:14px">Información Laboral</div>
-          ${infoRow('Cargo', emp.cargo)}
-          ${infoRow('Área Física', emp.areaFisica||'—')}
-          ${infoRow('Empresa', empresa?.name||'—')}
-          ${infoRow('Fecha Ingreso', emp.fechaIngreso)}
+          ${infoRow('Cargo', escH(emp.cargo))}
+          ${infoRow('Área Física', escH(emp.areaFisica||'—'))}
+          ${infoRow('Empresa', escH(empresa?.name||'—'))}
+          ${infoRow('Fecha Ingreso', escH(emp.fechaIngreso))}
           ${infoRow('Antigüedad', vacI.años+'a '+vacI.meses+'m')}
-          ${infoRow('Tipo Contrato', emp.contratoTipo)}
+          ${infoRow('Tipo Contrato', escH(emp.contratoTipo))}
           ${infoRow('Salario Base', '$ ' + (emp.salario||0).toLocaleString('es-CO'))}
           ${infoRow('Tipo Vinculación', {directo:'👔 Empleado Directo',contratista:'🔧 Contratista',temporal:'⏱ Temporal (ETT)',practicante:'🎓 Practicante',tercero:'🤝 Tercero'}[emp.tipoVinculacion||'directo']||'—')}
           ${emp.status==='retirado'&&emp.fechaRetiro ? infoRow('Fecha de Retiro', '<span style="color:var(--red);font-weight:600">🔴 '+emp.fechaRetiro+'</span>') : ''}
@@ -2158,17 +2192,17 @@ function renderEmpTab(tab) {
       <div class="two-col mb-4">
         <div class="glass-card p-5">
           <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:14px">🏥 Seguridad Social</div>
-          ${infoRow('EPS', emp.eps||'—')}
-          ${infoRow('AFP / Pensión', emp.afp||'—')}
-          ${infoRow('ARL', emp.arl||'—')}
+          ${infoRow('EPS', escH(emp.eps||'—'))}
+          ${infoRow('AFP / Pensión', escH(emp.afp||'—'))}
+          ${infoRow('ARL', escH(emp.arl||'—'))}
           ${infoRow('% ARL', emp.pctArl ? emp.pctArl+'%' : '—')}
-          ${infoRow('Caja de Compensación', emp.cajaCom||'—')}
-          ${infoRow('Fondo de Cesantías', emp.fondoCes||'—')}
+          ${infoRow('Caja de Compensación', escH(emp.cajaCom||'—'))}
+          ${infoRow('Fondo de Cesantías', escH(emp.fondoCes||'—'))}
         </div>
         <div class="glass-card p-5">
           <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:14px">🏦 Información Bancaria</div>
-          ${infoRow('Banco', emp.banco||'—')}
-          ${infoRow('Tipo de Cuenta', emp.tipoCuenta||'—')}
+          ${infoRow('Banco', escH(emp.banco||'—'))}
+          ${infoRow('Tipo de Cuenta', escH(emp.tipoCuenta||'—'))}
           ${infoRow('Número de Cuenta', emp.numeroCuenta ? '<span style="font-family:monospace;letter-spacing:1px">'+emp.numeroCuenta+'</span>' : '—')}
         </div>
       </div>
@@ -2248,7 +2282,7 @@ function renderCarpetaVida(emp, container) {
     html += `<div class="doc-item ${cls}">
       <div class="doc-icon">${icon}</div>
       <div class="doc-info">
-        <div class="doc-name">${t.name}${t.req?'<span style="color:var(--red)"> *</span>':''}</div>
+        <div class="doc-name">${escH(t.name)}${t.req?'<span style="color:var(--red)"> *</span>':''}</div>
         ${doc?`<div class="doc-meta">
           Subido: ${doc.fecha} · ${doc.fileName||'Archivo'}
           ${doc.pendienteRevision?'<span style="color:var(--amber);margin-left:6px;font-size:11px">⏳ Pendiente revisión</span>':''}
@@ -2275,7 +2309,7 @@ function renderDocSection(emp, tipo, container) {
   list.forEach((doc,i) => {
     html += `<div class="doc-item ok">
       <div class="doc-icon">📄</div>
-      <div class="doc-info"><div class="doc-name">${doc.nombre}</div><div class="doc-meta">${doc.fecha} · ${doc.obs||''}</div></div>
+      <div class="doc-info"><div class="doc-name">${escH(doc.nombre)}</div><div class="doc-meta">${doc.fecha} · ${escH(doc.obs||'')}</div></div>
       ${doc.fileData?`<button class="btn btn-ghost btn-sm" onclick="viewDocFromList('${emp.id}','${tipo}',${i})">👁️</button>`:''}
     </div>`;
   });
@@ -2291,7 +2325,7 @@ function renderEmpPermisos(emp, container) {
       <div>
         <div style="font-weight:600">${tipoPermisoLabel(p.tipo)}</div>
         <div class="text-sm text-muted">${p.esPorHoras ? p.inicio + ' · ' + (p.horaInicio||'') + ' – ' + (p.horaFin||'') + ' (' + p.dias + ')' : p.inicio + ' → ' + p.fin + ' · ' + p.dias + ' día(s)'}</div>
-        <div class="text-sm">${p.motivo}</div>
+        <div class="text-sm">${escH(p.motivo)}</div>
       </div>
       ${statusBadge(p.status)}
     </div>`;
@@ -2306,8 +2340,8 @@ function renderEmpIncap(emp, container) {
   incaps.forEach(i => {
     html += `<div class="perm-card flex justify-between items-center flex-wrap gap-2">
       <div>
-        <div style="font-weight:600">${i.diagnostico}</div>
-        <div class="text-sm text-muted">${i.dias} días · EPS: ${i.eps} · Inicio: ${i.fechaInicio}</div>
+        <div style="font-weight:600">${escH(i.diagnostico)}</div>
+        <div class="text-sm text-muted">${i.dias} días · EPS: ${escH(i.eps)} · Inicio: ${i.fechaInicio}</div>
       </div>
       ${statusBadge(i.status)}
     </div>`;
@@ -2482,7 +2516,7 @@ function renderEmpVacaciones(emp, container) {
     html += `<div class="section-title mb-3 mt-4" style="font-size:14px">⏳ Solicitudes Pendientes de Aprobación</div>`;
     sinPeriodo.forEach(v=>{
       html+=`<div class="perm-card flex justify-between items-center flex-wrap gap-2 mb-2">
-        <div><div style="font-weight:600">🏖 ${v.inicio} → ${v.fin} · ${v.dias} días</div><div class="text-xs text-muted">${v.obs||''}</div></div>
+        <div><div style="font-weight:600">🏖 ${v.inicio} → ${v.fin} · ${v.dias} días</div><div class="text-xs text-muted">${escH(v.obs||'')}</div></div>
         <div class="flex gap-2">
           ${statusBadge(v.estado)}
           ${canAct?`<button class="btn btn-primary btn-sm" onclick="cambiarEstadoVac('${v.id}','aprobado')">✅ Aprobar</button><button class="btn btn-danger btn-sm" onclick="cambiarEstadoVac('${v.id}','rechazado')">❌</button>`:''}
@@ -2692,7 +2726,7 @@ function openDocEmpModal(empId, tipo) {
   const deSelect = document.getElementById('de-tipo');
   if (tipo === 'carpeta') {
     deSelect.innerHTML = '';
-    TIPOS_DOC_EMPLEADO.forEach(t => deSelect.insertAdjacentHTML('beforeend', `<option value="${t.id}">${t.name}</option>`));
+    TIPOS_DOC_EMPLEADO.forEach(t => deSelect.insertAdjacentHTML('beforeend', `<option value="${t.id}">${escH(t.name)}</option>`));
     deSelect.closest('.form-group').style.display='';
   } else {
     deSelect.innerHTML = `<option value="${tipo}">${titles[tipo]||tipo}</option>`;
@@ -2709,7 +2743,7 @@ function openDocEmpModalTipo(empId, tipoDocId) {
   document.getElementById('modal-doc-emp-title').textContent = 'Subir Documento de Carpeta de Vida';
   const deSelect = document.getElementById('de-tipo');
   deSelect.innerHTML = '';
-  TIPOS_DOC_EMPLEADO.forEach(t => deSelect.insertAdjacentHTML('beforeend', `<option value="${t.id}"${t.id===tipoDocId?' selected':''}>${t.name}</option>`));
+  TIPOS_DOC_EMPLEADO.forEach(t => deSelect.insertAdjacentHTML('beforeend', `<option value="${t.id}"${t.id===tipoDocId?' selected':''}>${escH(t.name)}</option>`));
   deSelect.closest('.form-group').style.display='';
   openModal('modal-add-doc-emp');
 }
@@ -2996,7 +3030,7 @@ function processImportVacRows(rows, fileName) {
     html += `<tr style="${bg}">
       <td class="text-muted">${r._row}</td>
       <td>${r.cedula}</td>
-      <td><div style="font-weight:500">${r._emp?.name||r.nombre||'—'}</div>${r._warn?`<div style="color:var(--red);font-size:10px">⚠️ ${r._warn}</div>`:''}</td>
+      <td><div style="font-weight:500">${escH(r._emp?.name||r.nombre||'—')}</div>${r._warn?`<div style="color:var(--red);font-size:10px">⚠️ ${r._warn}</div>`:''}</td>
       <td>${r.periodo||'—'}</td>
       <td>${r.inicioVac||'—'}</td>
       <td>${r.finVac||'—'}</td>
@@ -3321,8 +3355,8 @@ function processImportRows(rows, fileName) {
                   ...e._warnings.map(x=>`<div style="color:var(--amber)">⚠️ ${x}</div>`)].join('');
     table+=`<tr style="${bg}">
       <td class="text-muted">${e._row}</td>
-      <td><div style="font-weight:500">${e.name||'—'}</div>${issues}</td>
-      <td>${e.cedula||'—'}</td><td>${e.email||'—'}</td><td>${e.cargo||'—'}</td>
+      <td><div style="font-weight:500">${escH(e.name||'—')}</div>${issues}</td>
+      <td>${e.cedula||'—'}</td><td>${escH(e.email||'—')}</td><td>${escH(e.cargo||'—')}</td>
       <td>${e.areaName||'—'}</td><td>${e.empresaName||'—'}</td>
       <td>${e.fechaIngreso||'—'}</td><td>${statusBadge(e.status||'activo')}</td></tr>`;
   });
@@ -3449,10 +3483,10 @@ function renderCandidatos() {
     tb.insertAdjacentHTML('beforeend', `
       <tr>
         <td class="text-muted">${i+1}</td>
-        <td><div style="font-weight:500">${c.name}</div><div class="text-xs text-muted">${c.email||'—'}</div></td>
-        <td>${c.cargo}</td>
-        <td>${area?`<span class="badge badge-navy">${area.icon} ${area.name}</span>`:'—'}</td>
-        <td>${emp?`<span class="badge badge-blue">${emp.name}</span>`:'—'}</td>
+        <td><div style="font-weight:500">${escH(c.name)}</div><div class="text-xs text-muted">${escH(c.email||'—')}</div></td>
+        <td>${escH(c.cargo)}</td>
+        <td>${area?`<span class="badge badge-navy">${area.icon} ${escH(area.name)}</span>`:'—'}</td>
+        <td>${emp?`<span class="badge badge-blue">${escH(emp.name)}</span>`:'—'}</td>
         <td style="min-width:140px">${scoreH}</td>
         <td>${statusBadge(c.status)}</td>
         <td class="text-xs text-muted">${c.date}</td>
@@ -3508,9 +3542,9 @@ function openEvaluacion(candId) {
     <div class="flex items-center gap-3 mb-4">
       <div class="avatar" style="width:48px;height:48px;font-size:18px">${c.name[0]}</div>
       <div style="flex:1">
-        <div style="font-family:var(--font-display);font-size:16px;font-weight:700;color:var(--navy)">${c.name}</div>
-        <div class="text-sm text-muted">${c.cargo} · ${area?.name||'—'}</div>
-        ${emp?`<div class="text-xs" style="color:var(--blue);margin-top:2px">${emp.name}</div>`:''}
+        <div style="font-family:var(--font-display);font-size:16px;font-weight:700;color:var(--navy)">${escH(c.name)}</div>
+        <div class="text-sm text-muted">${escH(c.cargo)} · ${escH(area?.name||'—')}</div>
+        ${emp?`<div class="text-xs" style="color:var(--blue);margin-top:2px">${escH(emp.name)}</div>`:''}
       </div>
       ${statusBadge(c.status)}
     </div>
@@ -3730,7 +3764,7 @@ function renderBodega() {
       card.innerHTML = `
         <div style="font-size:28px">${catInfo.icon}</div>
         <div style="flex:1">
-          <div style="font-weight:600;font-size:13px;color:var(--navy)">${doc.name}</div>
+          <div style="font-weight:600;font-size:13px;color:var(--navy)">${escH(doc.name)}</div>
           <div class="text-xs text-muted">${doc.desc}</div>
           <div class="text-xs text-muted mt-1">📅 ${doc.fecha}</div>
         </div>
@@ -3846,13 +3880,13 @@ function renderPermisosAdmin() {
     tb.insertAdjacentHTML('beforeend', `
       <tr>
         <td>
-          <div style="font-weight:500">${emp?.name||'—'}</div>
-          <div class="text-xs text-muted">${emp?.cargo||''}</div>
+          <div style="font-weight:500">${escH(emp?.name||'—')}</div>
+          <div class="text-xs text-muted">${escH(emp?.cargo||'')}</div>
         </td>
         <td><span class="badge badge-navy">${tipoPermisoLabel(p.tipo)}</span></td>
         <td class="text-xs text-muted">${fechaHora}</td>
         <td class="text-center">${p.dias}</td>
-        <td class="text-sm" style="max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.motivo||'—'}</td>
+        <td class="text-sm" style="max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(p.motivo||'—')}</td>
         <td>${descLabel}</td>
         <td>${statusBadge(p.status)} ${semaforoPlazo(p.inicio, p.status)}${p.aprobadoPorJefe?'<div style="font-size:10px;color:var(--blue)">👤 Aprobado por jefe directo</div>':''}${esPermisoMenor(p)&&p.status==='pendiente'?`<div style="font-size:10px;color:var(--text-muted)">⏱ &lt;${LIMITE_HORAS_JEFE}h · puede aprobar el jefe</div>`:''}${p.status==='pendiente'&&p.aclaraciones?.length&&p.aclaraciones[p.aclaraciones.length-1].tipo==='respuesta'?'<div style="font-size:10px;color:var(--blue);font-weight:600">↩️ El colaborador respondió la aclaración</div>':''}${p.status==='aclaracion'?'<div style="font-size:10px;color:#b45309">⏳ Esperando respuesta del colaborador</div>':''}</td>
         <td>
@@ -3896,8 +3930,8 @@ function openPermisoDetail(id) {
     <div class="emp-detail-header-inner mb-4">
       ${empAvatarHtml(emp, 48, 18)}
       <div style="flex:1">
-        <div style="font-weight:700;font-size:16px;color:var(--navy)">${emp?.name||'—'}</div>
-        <div class="text-sm text-muted">${emp?.cargo||''} · ${emp?.empresaId ? SC.empresas.find(x=>x.id===emp.empresaId)?.name||'' : ''}</div>
+        <div style="font-weight:700;font-size:16px;color:var(--navy)">${escH(emp?.name||'—')}</div>
+        <div class="text-sm text-muted">${escH(emp?.cargo||'')} · ${emp?.empresaId ? SC.empresas.find(x=>x.id===emp.empresaId)?.name||'' : ''}</div>
       </div>
       ${statusBadge(p.status)}
     </div>
@@ -3908,14 +3942,14 @@ function openPermisoDetail(id) {
         ${infoRow('Fecha/Hora', fechaHora)}
         ${infoRow('Horario', (p.horaInicio&&p.horaFin) ? p.horaInicio+' → '+p.horaFin : '—')}
         ${infoRow('Duración Total', durLabel)}
-        ${infoRow('Solicitado', p.fecha||'—')}
+        ${infoRow('Solicitado', escH(p.fecha||'—'))}
         ${infoRow('Estado Actual', statusBadge(p.status))}
       </div>
     </div>
 
     <div class="form-group">
       <label class="form-label">Motivo / Descripción</label>
-      <div style="background:var(--surface);border-radius:8px;padding:12px;font-size:13px;line-height:1.6">${p.motivo||'Sin descripción'}</div>
+      <div style="background:var(--surface);border-radius:8px;padding:12px;font-size:13px;line-height:1.6">${escH(p.motivo||'Sin descripción')}</div>
     </div>
 
     ${can('write') ? `
@@ -4127,7 +4161,7 @@ function openAdminPermisoModal() {
   const sel = document.getElementById('perm-emp');
   sel.innerHTML = '';
   SC.empleados.filter(e => empVisibleParaUsuario(e.id))
-    .forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${e.name}</option>`));
+    .forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${escH(e.name)}</option>`));
   document.getElementById('perm-emp-group').style.display = '';
   document.getElementById('perm-inicio').value = '';
   document.getElementById('perm-fin').value = '';
@@ -4268,10 +4302,10 @@ function renderIncapAdmin() {
     const alertEpic = i.requiereEpicrisis && !i.epicrisisData ? '<span class="badge badge-red" style="margin-left:4px">Sin epicrisis</span>' : '';
     tb.insertAdjacentHTML('beforeend', `
       <tr>
-        <td><div style="font-weight:500">${emp?.name||'—'}</div><div class="text-xs text-muted">${emp?.cargo||''}</div></td>
-        <td>${i.diagnostico}</td>
+        <td><div style="font-weight:500">${escH(emp?.name||'—')}</div><div class="text-xs text-muted">${escH(emp?.cargo||'')}</div></td>
+        <td>${escH(i.diagnostico)}</td>
         <td class="text-center"><strong>${i.dias}</strong>${i.dias>2?'<br><span class="text-xs text-red">+2d</span>':''}</td>
-        <td>${i.eps}</td>
+        <td>${escH(i.eps)}</td>
         <td class="text-xs text-muted">${i.fechaInicio}</td>
         <td>${statusBadge(i.status)}${alertEpic}</td>
         <td>
@@ -4296,17 +4330,17 @@ function openIncapDetail(id) {
     <div class="emp-detail-header-inner mb-4">
       <div class="emp-detail-avatar" style="width:48px;height:48px;font-size:18px">${emp?.name?.[0]||'?'}</div>
       <div>
-        <div style="font-weight:700;font-size:16px;color:var(--navy)">${emp?.name||'—'}</div>
-        <div class="text-sm text-muted">${emp?.cargo||''}</div>
+        <div style="font-weight:700;font-size:16px;color:var(--navy)">${escH(emp?.name||'—')}</div>
+        <div class="text-sm text-muted">${escH(emp?.cargo||'')}</div>
       </div>
       ${statusBadge(i.status)}
     </div>
     <div class="two-col mb-4">
-      ${infoRow('Diagnóstico', i.diagnostico)}
+      ${infoRow('Diagnóstico', escH(i.diagnostico))}
       ${infoRow('Días', String(i.dias) + (i.dias>2?' (requiere epicrisis)':''))}
-      ${infoRow('EPS', i.eps)}
-      ${infoRow('Fecha inicio', i.fechaInicio)}
-      ${infoRow('Radicado', i.fecha||'—')}
+      ${infoRow('EPS', escH(i.eps))}
+      ${infoRow('Fecha inicio', escH(i.fechaInicio))}
+      ${infoRow('Radicado', escH(i.fecha||'—'))}
     </div>
     <div class="mt-4">
       <label class="form-label">Certificado de Incapacidad (PDF)</label>
@@ -4360,7 +4394,7 @@ function openAdminIncapModal() {
   const sel = document.getElementById('incap-emp');
   sel.innerHTML = '';
   SC.empleados.filter(e => empVisibleParaUsuario(e.id))
-    .forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${e.name}</option>`));
+    .forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${escH(e.name)}</option>`));
   document.getElementById('incap-emp-group').style.display = '';
   SC.pendingFiles = {};
   const cl = document.getElementById('incap-cert-lbl'); if(cl) cl.textContent = 'Certificado de incapacidad (PDF)';
@@ -4598,13 +4632,13 @@ function renderPortal(tab) {
               <div style="position:absolute;bottom:0;right:0;background:var(--navy);border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff">📷</div>
             </div>
             <input type="file" id="foto-input" accept="image/*" style="display:none" onchange="handleFotoUpload(event)">
-            <div><div class="emp-detail-name" style="font-size:18px">${emp.name}</div><div class="text-sm text-muted">${emp.cargo}</div></div>
+            <div><div class="emp-detail-name" style="font-size:18px">${escH(emp.name)}</div><div class="text-sm text-muted">${escH(emp.cargo)}</div></div>
           </div>
-          ${infoRow('Cédula', emp.cedula)}${infoRow('Email', emp.email)}${infoRow('Teléfono', emp.phone)}${infoRow('Dirección', emp.dir)}
+          ${infoRow('Cédula', escH(emp.cedula))}${infoRow('Email', escH(emp.email))}${infoRow('Teléfono', escH(emp.phone))}${infoRow('Dirección', escH(emp.dir))}
         </div>
         <div class="glass-card p-5">
           <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:14px">Vinculación Actual</div>
-          ${infoRow('Área', area?.name||'—')}${infoRow('Cargo', emp.cargo)}${infoRow('Empresa', empresa?.name||'—')}${infoRow('Ingreso', emp.fechaIngreso)}${infoRow('Tipo Contrato', emp.contratoTipo)}${infoRow('Salario', '$ '+(emp.salario||0).toLocaleString('es-CO'))}
+          ${infoRow('Área', escH(area?.name||'—'))}${infoRow('Cargo', escH(emp.cargo))}${infoRow('Empresa', escH(empresa?.name||'—'))}${infoRow('Ingreso', escH(emp.fechaIngreso))}${infoRow('Tipo Contrato', escH(emp.contratoTipo))}${infoRow('Salario', '$ '+(emp.salario||0).toLocaleString('es-CO'))}
         </div>
       </div>
       ${buildHistorialHtml(emp)}
@@ -4646,7 +4680,7 @@ function renderPortal(tab) {
       html += `<div class="doc-item ${cls}" style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;margin-bottom:8px">
         <div class="doc-icon" style="font-size:20px;min-width:28px;text-align:center">${icon}</div>
         <div class="doc-info" style="flex:1;min-width:0">
-          <div class="doc-name" style="font-weight:600;font-size:13px">${t.name}${statusBadgeHtml}</div>
+          <div class="doc-name" style="font-weight:600;font-size:13px">${escH(t.name)}${statusBadgeHtml}</div>
           <div class="doc-meta" style="font-size:11px;color:var(--text-muted);margin-top:2px">
             ${doc && !rejected
               ? `Subido el ${doc.fecha}${doc.fileName ? ` · ${doc.fileName}` : ''}`
@@ -4685,7 +4719,7 @@ function renderPortal(tab) {
       const acl = (typeof renderHistorialAclaraciones === 'function') ? renderHistorialAclaraciones(p) : '';
       html += `<div class="perm-card" ${p.status==='aclaracion'?'style="border-left:3px solid #d97706"':''}>
         <div class="flex justify-between items-center flex-wrap gap-3">
-          <div><div style="font-weight:600">${tipoPermisoLabel(p.tipo)}</div><div class="text-sm text-muted">${fechas}</div><div class="text-sm">${p.motivo}</div></div>
+          <div><div style="font-weight:600">${tipoPermisoLabel(p.tipo)}</div><div class="text-sm text-muted">${fechas}</div><div class="text-sm">${escH(p.motivo)}</div></div>
           <div class="flex gap-2 items-center">${statusBadge(p.status)}
             ${p.status==='aclaracion' ? `<button class="btn btn-primary btn-sm" onclick="openResponderAclaracion('${p.id}')">↩️ Responder</button>` : ''}</div>
         </div>
@@ -4699,7 +4733,7 @@ function renderPortal(tab) {
     let html = `<div class="section-header mb-4"><div class="section-title" style="font-size:16px">🏥 Mis <span>Incapacidades</span></div><button class="btn btn-primary btn-sm" onclick="openPortalIncapModal()">+ Radicar Incapacidad</button></div>`;
     if (!incaps.length) html += '<div class="text-muted text-sm p-4">No tienes incapacidades registradas.</div>';
     incaps.forEach(i => {
-      html += `<div class="perm-card flex justify-between items-center flex-wrap gap-3"><div><div style="font-weight:600">${i.diagnostico}</div><div class="text-sm text-muted">${i.dias} días · EPS: ${i.eps} · Inicio: ${i.fechaInicio}</div></div>${statusBadge(i.status)}</div>`;
+      html += `<div class="perm-card flex justify-between items-center flex-wrap gap-3"><div><div style="font-weight:600">${escH(i.diagnostico)}</div><div class="text-sm text-muted">${i.dias} días · EPS: ${escH(i.eps)} · Inicio: ${i.fechaInicio}</div></div>${statusBadge(i.status)}</div>`;
     });
     content.innerHTML = html;
   }
@@ -4718,7 +4752,7 @@ function renderPortal(tab) {
           <div style="font-size:28px">📄</div>
           <div style="flex:1">
             <div style="font-weight:600;font-size:14px">${c.nombre || c.tipo || 'Contrato'}</div>
-            <div class="text-sm text-muted">${c.fecha || ''} ${c.obs ? '· ' + c.obs : ''}</div>
+            <div class="text-sm text-muted">${c.fecha || ''} ${c.obs ? '· ' + escH(c.obs) : ''}</div>
           </div>
           ${tieneArchivo
             ? `<button class="btn btn-ghost btn-sm" onclick="viewDocFromList('${emp.id}','contratos',${idx})">👁️ Ver</button>`
@@ -4772,7 +4806,7 @@ function renderPortal(tab) {
               <div>
                 <div style="font-weight:600">🏖 ${v.inicio} → ${v.fin}</div>
                 <div class="text-sm text-muted">${v.dias} días · Solicitado: ${v.fechaSolicitud||'—'}</div>
-                ${v.obs ? `<div class="text-sm">${v.obs}</div>` : ''}
+                ${v.obs ? `<div class="text-sm">${escH(v.obs)}</div>` : ''}
               </div>
               ${statusBadge(v.estado)}
             </div>`
@@ -4813,7 +4847,7 @@ function renderPortal(tab) {
         html += `<div class="doc-item ok" style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;margin-bottom:8px">
           <div class="doc-icon" style="font-size:20px">💰</div>
           <div class="doc-info" style="flex:1;min-width:0">
-            <div class="doc-name" style="font-weight:600;font-size:13px">${n.nombre || 'Desprendible'}</div>
+            <div class="doc-name" style="font-weight:600;font-size:13px">${escH(n.nombre || 'Desprendible')}</div>
             <div class="doc-meta text-xs text-muted">${n.fecha || ''}</div>
           </div>
           ${url ? `<a href="${url}" target="_blank" class="btn btn-ghost btn-sm">👁️ Ver</a>`
@@ -4861,7 +4895,7 @@ function renderPortalBodega() {
     const catInfo = BODEGA_CATS[catKey]||{label:catKey, icon:'📂'};
     html += `<div class="mb-5"><div class="bodega-cat-title">${catInfo.icon} ${catInfo.label}</div><div class="bodega-grid">`;
     docs.forEach(doc => {
-      html += `<div class="bodega-card"><div style="font-size:24px">${catInfo.icon}</div><div style="flex:1"><div style="font-weight:600;font-size:13px">${doc.name}</div><div class="text-xs text-muted">${doc.desc}</div></div>${doc.driveUrl?`<a href="${doc.driveUrl}" target="_blank" class="btn btn-ghost btn-sm">👁️ Ver</a>`
+      html += `<div class="bodega-card"><div style="font-size:24px">${catInfo.icon}</div><div style="flex:1"><div style="font-weight:600;font-size:13px">${escH(doc.name)}</div><div class="text-xs text-muted">${doc.desc}</div></div>${doc.driveUrl?`<a href="${doc.driveUrl}" target="_blank" class="btn btn-ghost btn-sm">👁️ Ver</a>`
    : doc.fileData?`<button class="btn btn-ghost btn-sm" onclick="openPDFViewerData_bodega('${doc.id}')">👁️</button>`
    : '<span class="badge badge-grey">Sin arch.</span>'}</div>`;
     });
@@ -5084,9 +5118,9 @@ function gerTab(tab, el) {
         <div class="glass-card p-5">
           <div class="section-title mb-4" style="font-size:14px">📅 Actividad Reciente</div>
           ${[
-            ...SC.permisos.slice(-3).reverse().map(p=>{const e=SC.empleados.find(x=>x.id===p.empId); return `<div class="flex items-center gap-2 mb-2"><span style="font-size:18px">🗓</span><div style="flex:1"><div style="font-size:12px;font-weight:500">${e?.name||'—'}</div><div class="text-xs text-muted">${tipoPermisoLabel(p.tipo)} · ${p.inicio}</div></div>${statusBadge(p.status)}</div>`;}),
-            ...SC.incapacidades.slice(-2).reverse().map(i=>{const e=SC.empleados.find(x=>x.id===i.empId); return `<div class="flex items-center gap-2 mb-2"><span style="font-size:18px">🏥</span><div style="flex:1"><div style="font-size:12px;font-weight:500">${e?.name||'—'}</div><div class="text-xs text-muted">${i.tipoIncap==='accidente_trabajo'?'🚨 AT':'Incapacidad'} · ${i.fechaInicio} · ${i.dias}d</div></div>${statusBadge(i.status)}</div>`;}),
-            ...((SC.novedadesArea||[]).slice(-3).reverse().map(n=>{const e=SC.empleados.find(x=>x.id===n.empId); return `<div class="flex items-center gap-2 mb-2"><span style="font-size:18px">${TIPO_NOVEDAD_LABEL[n.tipo]?.split(' ')[0]||'📝'}</span><div style="flex:1"><div style="font-size:12px;font-weight:500">${e?.name||'—'}</div><div class="text-xs text-muted">${TIPO_NOVEDAD_LABEL[n.tipo]||n.tipo} · ${n.fecha}</div></div></div>`;})),
+            ...SC.permisos.slice(-3).reverse().map(p=>{const e=SC.empleados.find(x=>x.id===p.empId); return `<div class="flex items-center gap-2 mb-2"><span style="font-size:18px">🗓</span><div style="flex:1"><div style="font-size:12px;font-weight:500">${escH(e?.name||'—')}</div><div class="text-xs text-muted">${tipoPermisoLabel(p.tipo)} · ${p.inicio}</div></div>${statusBadge(p.status)}</div>`;}),
+            ...SC.incapacidades.slice(-2).reverse().map(i=>{const e=SC.empleados.find(x=>x.id===i.empId); return `<div class="flex items-center gap-2 mb-2"><span style="font-size:18px">🏥</span><div style="flex:1"><div style="font-size:12px;font-weight:500">${escH(e?.name||'—')}</div><div class="text-xs text-muted">${i.tipoIncap==='accidente_trabajo'?'🚨 AT':'Incapacidad'} · ${i.fechaInicio} · ${i.dias}d</div></div>${statusBadge(i.status)}</div>`;}),
+            ...((SC.novedadesArea||[]).slice(-3).reverse().map(n=>{const e=SC.empleados.find(x=>x.id===n.empId); return `<div class="flex items-center gap-2 mb-2"><span style="font-size:18px">${TIPO_NOVEDAD_LABEL[n.tipo]?.split(' ')[0]||'📝'}</span><div style="flex:1"><div style="font-size:12px;font-weight:500">${escH(e?.name||'—')}</div><div class="text-xs text-muted">${TIPO_NOVEDAD_LABEL[n.tipo]||n.tipo} · ${n.fecha}</div></div></div>`;})),
           ].join('')||'<div class="text-muted text-sm">Sin actividad reciente.</div>'}
         </div>
       </div>`;
@@ -5102,7 +5136,7 @@ function gerTab(tab, el) {
         <div class="glass-card p-5 mb-4">
           <div class="flex items-center gap-3 mb-4">
             <div class="empresa-icon" style="background:${emp.color};width:40px;height:40px;font-size:14px;border-radius:10px;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700">${emp.name.substring(0,2)}</div>
-            <div style="flex:1"><div style="font-weight:700;font-size:15px;color:var(--navy)">${emp.name}</div><div class="text-sm text-muted">NIT: ${emp.nit}</div></div>
+            <div style="flex:1"><div style="font-weight:700;font-size:15px;color:var(--navy)">${escH(emp.name)}</div><div class="text-sm text-muted">NIT: ${emp.nit}</div></div>
             <div class="flex gap-2">
               <span class="badge badge-green">${lista.length} activos</span>
               ${ret?`<span class="badge badge-red">${ret} retirados</span>`:''}
@@ -5111,7 +5145,7 @@ function gerTab(tab, el) {
           </div>
           ${lista.length ? `<div class="table-wrap"><table class="data-table">
             <thead><tr><th>Empleado</th><th>Cargo</th><th>Área</th><th>Ingreso</th><th>Contrato</th></tr></thead>
-            <tbody>${lista.map(e=>{const area=SC.areas.find(a=>a.id===e.areaId); return `<tr><td><div style="font-weight:500;font-size:13px">${e.name}</div><div class="text-xs text-muted">${e.cedula}</div></td><td class="text-sm">${e.cargo}</td><td class="text-sm">${area?.icon||''} ${area?.name||'—'}</td><td class="text-xs text-muted">${e.fechaIngreso}</td><td><span class="badge badge-grey">${e.contratoTipo}</span></td></tr>`;}).join('')}</tbody>
+            <tbody>${lista.map(e=>{const area=SC.areas.find(a=>a.id===e.areaId); return `<tr><td><div style="font-weight:500;font-size:13px">${escH(e.name)}</div><div class="text-xs text-muted">${e.cedula}</div></td><td class="text-sm">${escH(e.cargo)}</td><td class="text-sm">${area?.icon||''} ${escH(area?.name||'—')}</td><td class="text-xs text-muted">${e.fechaIngreso}</td><td><span class="badge badge-grey">${e.contratoTipo}</span></td></tr>`;}).join('')}</tbody>
           </table></div>` : '<div class="text-muted text-sm">Sin empleados activos en esta empresa.</div>'}
         </div>`);
     });
@@ -5147,7 +5181,7 @@ function gerTab(tab, el) {
             const tipo=TIPOS_DISCIPLINARIO[d.tipo]||{icon:'📋',color:'var(--navy)'};
             return `<div class="flex items-center gap-3 mb-2">
               <div class="avatar" style="width:30px;height:30px;font-size:11px">${e?.name?.[0]||'?'}</div>
-              <div style="flex:1"><div style="font-size:12px;font-weight:500">${e?.name||'—'}</div><div class="text-xs text-muted">${tipo.icon} ${TIPOS_DISCIPLINARIO[d.tipo]?.label||d.tipo}</div></div>
+              <div style="flex:1"><div style="font-size:12px;font-weight:500">${escH(e?.name||'—')}</div><div class="text-xs text-muted">${tipo.icon} ${TIPOS_DISCIPLINARIO[d.tipo]?.label||d.tipo}</div></div>
               ${statusBadge(d.estado)}
             </div>`;
           }).join('') : '<div class="text-muted text-sm">Sin procesos activos.</div>'}
@@ -5161,7 +5195,7 @@ function gerTab(tab, el) {
             const e=SC.empleados.find(x=>x.id===d.empId);
             const tipo=TIPOS_DISCIPLINARIO[d.tipo]||{label:d.tipo,icon:'📋'};
             return `<tr>
-              <td><div style="font-weight:500;font-size:13px">${e?.name||'—'}</div><div class="text-xs text-muted">${e?.cargo||''}</div></td>
+              <td><div style="font-weight:500;font-size:13px">${escH(e?.name||'—')}</div><div class="text-xs text-muted">${escH(e?.cargo||'')}</div></td>
               <td style="font-size:12px">${tipo.icon} ${tipo.label}</td>
               <td class="text-xs text-muted">${d.fecha}</td>
               <td>${statusBadge(d.estado)}</td>
@@ -5193,8 +5227,8 @@ function gerTab(tab, el) {
             const e=SC.empleados.find(x=>x.id===v.empId);
             const emp=SC.empresas.find(x=>x.id===e?.empresaId);
             return `<tr>
-              <td><div style="font-weight:500;font-size:13px">${e?.name||'—'}</div><div class="text-xs text-muted">${e?.cargo||''}</div></td>
-              <td class="text-sm">${emp?.name||'—'}</td>
+              <td><div style="font-weight:500;font-size:13px">${escH(e?.name||'—')}</div><div class="text-xs text-muted">${escH(e?.cargo||'')}</div></td>
+              <td class="text-sm">${escH(emp?.name||'—')}</td>
               <td class="text-sm text-muted">${v.inicio} → ${v.fin}</td>
               <td class="text-center"><strong>${v.dias}</strong></td>
               <td>${statusBadge(v.estado)}</td>
@@ -5209,14 +5243,14 @@ function gerTab(tab, el) {
           ${SC.empleados.filter(e=>e.status==='activo').map(e=>{
             const total = SC.vacaciones.filter(v=>v.empId===e.id).reduce((s,v)=>s+parseInt(v.dias||0),0);
             if(!total) return '';
-            return `<div class="flex items-center gap-2 mb-2"><div class="avatar" style="width:26px;height:26px;font-size:10px">${e.name[0]}</div><div style="flex:1;font-size:12px">${e.name}</div><span class="badge badge-blue">${total} días</span></div>`;
+            return `<div class="flex items-center gap-2 mb-2"><div class="avatar" style="width:26px;height:26px;font-size:10px">${e.name[0]}</div><div style="flex:1;font-size:12px">${escH(e.name)}</div><span class="badge badge-blue">${total} días</span></div>`;
           }).join('')||'<div class="text-muted text-sm">Sin datos.</div>'}
         </div>
         <div class="glass-card p-5">
           <div class="section-title mb-3" style="font-size:14px">Pendientes de Aprobación</div>
           ${pendientes.length ? pendientes.map(v=>{
             const e=SC.empleados.find(x=>x.id===v.empId);
-            return `<div class="perm-card mb-2"><div style="font-weight:600;font-size:13px">${e?.name||'—'}</div><div class="text-xs text-muted">${v.inicio} → ${v.fin} · ${v.dias} días</div></div>`;
+            return `<div class="perm-card mb-2"><div style="font-weight:600;font-size:13px">${escH(e?.name||'—')}</div><div class="text-xs text-muted">${v.inicio} → ${v.fin} · ${v.dias} días</div></div>`;
           }).join('') : '<div class="text-muted text-sm">Sin pendientes.</div>'}
         </div>
       </div>`;
@@ -5274,7 +5308,7 @@ function gerTab(tab, el) {
             const descColor = p.descontable==='no'?'var(--green)':p.descontable==='si'?'var(--red)':'var(--amber)';
             const descLabel = p.descontable==='no'?'No':'si'===p.descontable?'Sí':'Pendiente';
             return `<tr>
-              <td><div style="font-weight:500;font-size:13px">${e?.name||'—'}</div></td>
+              <td><div style="font-weight:500;font-size:13px">${escH(e?.name||'—')}</div></td>
               <td class="text-sm">${tipoPermisoLabel(p.tipo)}</td>
               <td class="text-xs text-muted">${p.inicio}</td>
               <td class="text-sm">${p.dias}</td>
@@ -5292,7 +5326,7 @@ function gerTab(tab, el) {
     SC.candidatos.forEach(c => {
       const area=SC.areas.find(a=>a.id===c.areaId);
       const emp=SC.empresas.find(e=>e.id===c.empresaId);
-      html+=`<tr><td><div style="font-weight:500">${c.name}</div></td><td>${c.cargo}</td><td>${area?.name||'—'}</td><td>${emp?.name||'—'}</td><td style="min-width:120px">${c.score!=null?scoreBarHtml(c.score):'<span class="text-muted text-xs">—</span>'}</td><td>${statusBadge(c.status)}</td></tr>`;
+      html+=`<tr><td><div style="font-weight:500">${escH(c.name)}</div></td><td>${escH(c.cargo)}</td><td>${escH(area?.name||'—')}</td><td>${escH(emp?.name||'—')}</td><td style="min-width:120px">${c.score!=null?scoreBarHtml(c.score):'<span class="text-muted text-xs">—</span>'}</td><td>${statusBadge(c.status)}</td></tr>`;
     });
     html+='</tbody></table></div></div>';
     content.innerHTML=html;
@@ -5314,10 +5348,10 @@ function gerTab(tab, el) {
             const area=SC.areas.find(a=>a.id===e.areaId);
             const emp=SC.empresas.find(em=>em.id===e.empresaId);
             return `<tr>
-              <td><div style="font-weight:500">${e.name}</div><div class="text-xs text-muted">${e.cedula}</div></td>
-              <td class="text-sm">${e.cargo}</td>
-              <td class="text-sm">${area?.name||'—'}</td>
-              <td class="text-sm">${emp?.name||'—'}</td>
+              <td><div style="font-weight:500">${escH(e.name)}</div><div class="text-xs text-muted">${e.cedula}</div></td>
+              <td class="text-sm">${escH(e.cargo)}</td>
+              <td class="text-sm">${escH(area?.name||'—')}</td>
+              <td class="text-sm">${escH(emp?.name||'—')}</td>
               <td class="text-xs text-muted">${e.fechaIngreso}</td>
               <td><span class="badge badge-grey">${e.contratoTipo}</span></td>
               <td>${statusBadge(e.status)}</td>
@@ -5332,7 +5366,7 @@ function gerTab(tab, el) {
     let html='<div class="glass-card p-5"><div class="section-title mb-4" style="font-size:15px">Análisis de Compatibilidad</div>';
     if(!sorted.length){ html+='<div class="text-muted text-sm">Sin evaluaciones.</div>'; }
     sorted.forEach(c=>{
-      html+=`<div class="ger-score-bar-row mb-2"><div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${c.name[0]}</div><div style="flex:1"><div style="font-size:12px;font-weight:500">${c.name} · ${c.cargo}</div>${scoreBarHtml(c.score)}</div></div>`;
+      html+=`<div class="ger-score-bar-row mb-2"><div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${c.name[0]}</div><div style="flex:1"><div style="font-size:12px;font-weight:500">${escH(c.name)} · ${escH(c.cargo)}</div>${scoreBarHtml(c.score)}</div></div>`;
     });
     html+='</div>';
     content.innerHTML=html;
@@ -5345,7 +5379,7 @@ function gerTab(tab, el) {
       const retirados=SC.empleados.filter(em=>em.empresaId===e.id&&em.status==='retirado').length;
       const cands=SC.candidatos.filter(c=>c.empresaId===e.id).length;
       const discs=SC.disciplinarios.filter(d=>{const emp=SC.empleados.find(x=>x.id===d.empId); return emp?.empresaId===e.id;}).length;
-      html+=`<tr><td><div class="flex items-center gap-2"><div class="empresa-icon" style="background:${e.color};width:28px;height:28px;font-size:11px;border-radius:6px;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700">${e.name.substring(0,2)}</div><span style="font-weight:500">${e.name}</span></div></td><td class="text-sm text-muted">${e.nit}</td><td><span class="badge badge-green">${activos}</span></td><td><span class="${retirados?'badge badge-red':'badge badge-grey'}">${retirados}</span></td><td><span class="badge badge-blue">${cands}</span></td><td><span class="${discs?'badge badge-red':'badge badge-grey'}">${discs}</span></td></tr>`;
+      html+=`<tr><td><div class="flex items-center gap-2"><div class="empresa-icon" style="background:${e.color};width:28px;height:28px;font-size:11px;border-radius:6px;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700">${e.name.substring(0,2)}</div><span style="font-weight:500">${escH(e.name)}</span></div></td><td class="text-sm text-muted">${e.nit}</td><td><span class="badge badge-green">${activos}</span></td><td><span class="${retirados?'badge badge-red':'badge badge-grey'}">${retirados}</span></td><td><span class="badge badge-blue">${cands}</span></td><td><span class="${discs?'badge badge-red':'badge badge-grey'}">${discs}</span></td></tr>`;
     });
     html+='</tbody></table></div></div>';
     content.innerHTML=html;
@@ -5374,7 +5408,7 @@ function renderEmpresasTable() {
     const empCount = SC.empleados.filter(em => em.empresaId === e.id).length;
     tb.insertAdjacentHTML('beforeend', `<tr>
       <td><div class="empresa-icon" style="background:${e.color};width:32px;height:32px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;color:#fff">${e.name.substring(0,2)}</div></td>
-      <td style="font-weight:600">${e.name}</td>
+      <td style="font-weight:600">${escH(e.name)}</td>
       <td class="text-sm text-muted">${e.nit}</td>
       <td><span class="badge badge-navy">${empCount}</span></td>
       <td><div class="flex gap-2">
@@ -5510,11 +5544,10 @@ function renderDisciplinarios() {
   if (typeof tbRenderKanbanDisciplinarios === 'function') tbRenderKanbanDisciplinarios();
   const discFiltrados = SC.disciplinarios.filter(d => {
     if (SC.user?.role !== 'lider_area') return true;
-    const a = SC.user?.areaId != null && SC.user.areaId !== '' ? String(SC.user.areaId) : null;
-    if (!a) return false; // fail-closed
-    // Visible si el empleado es de mi área, si yo lo solicité, o si me piden visto bueno
+    if (!scMisAreas().length) return false; // fail-closed
+    // Visible si el empleado es de mis áreas, si yo lo solicité, o si me piden visto bueno
     if (empVisibleParaUsuario(d.empId)) return true;
-    return String(d.areaIdSolicitante || '') === a || String(d.liderOtraAreaId || '') === a;
+    return scEsMiArea(d.areaIdSolicitante) || scEsMiArea(d.liderOtraAreaId) || d.liderOtraAreaId === SC.user?.id;
   });
   discFiltrados.forEach(d => {
     const emp  = SC.empleados.find(e => e.id === d.empId);
@@ -5548,7 +5581,7 @@ function renderDisciplinarios() {
     // Lider de otra área puede dar visto bueno si le corresponde
     if (d.requiereVistoBuenoLider && d.vistoBuenolider === null
         && SC.user?.role === 'lider_area'
-        && String(SC.user.areaId) === String(emp?.areaId)) {
+        && scEsMiArea(emp?.areaId)) {
       acciones += ` <button class="btn btn-primary btn-sm" onclick="darVistoBuenoDisc('${d.id}',true)">✅ Aprobar</button>
                     <button class="btn btn-danger btn-sm" onclick="darVistoBuenoDisc('${d.id}',false)">❌ Objetar</button>`;
     }
@@ -5562,8 +5595,8 @@ function renderDisciplinarios() {
 
     tb.insertAdjacentHTML('beforeend', `<tr>
       <td>
-        <div style="font-weight:500">${emp?.name||'—'}</div>
-        <div class="text-xs text-muted">${emp?.cargo||''} · ${area?.icon||''} ${area?.name||'—'}</div>
+        <div style="font-weight:500">${escH(emp?.name||'—')}</div>
+        <div class="text-xs text-muted">${escH(emp?.cargo||'')} · ${area?.icon||''} ${escH(area?.name||'—')}</div>
         ${vistoBuenoTag}
       </td>
       <td>
@@ -5572,7 +5605,7 @@ function renderDisciplinarios() {
         ${d.solicitadoPorLider?'<div style="font-size:10px;color:var(--text-muted)">Solicitado por líder</div>':''}
       </td>
       <td class="text-xs text-muted">${d.fechaCreacion||d.fecha}</td>
-      <td style="max-width:200px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${d.descripcion}</td>
+      <td style="max-width:200px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(d.descripcion)}</td>
       <td>${estadoBadge}</td>
       <td>${d.notificado?'<span class="badge badge-green">✉️ Notificado</span>':'<span class="badge badge-grey">Sin notif.</span>'}</td>
       <td><div class="flex gap-1">${acciones}</div></td>
@@ -5605,7 +5638,7 @@ function openAddDisciplinarioModal() {
       .sort((a,b) => a.name.localeCompare(b.name,'es'));
     empActivos.forEach(e => {
       const area = SC.areas.find(a => a.id === e.areaId);
-      const esOtraArea = esLider && SC.user?.areaId && String(e.areaId) !== String(SC.user.areaId);
+      const esOtraArea = esLider && scMisAreas().length && !scEsMiArea(e.areaId);
       const label = e.name + (area ? ' · ' + area.name : '') + (esOtraArea ? ' · (otra área)' : '');
       sel.insertAdjacentHTML('beforeend', `<option value="${e.id}" ${esOtraArea?'style="color:var(--amber)"':''}>${label}</option>`);
     });
@@ -5662,12 +5695,13 @@ function saveDiscipinario() {
   const hoy        = new Date().toISOString().split('T')[0];
   const emp2       = SC.empleados.find(e => e.id === empId);
   const areaEmp    = emp2?.areaId;
-  const areaLider  = SC.user?.areaId;
+  // Área desde la que solicita: la del empleado si es una de las mías; si no, mi área principal
+  const areaLider  = scEsMiArea(areaEmp) ? areaEmp : SC.user?.areaId;
 
   // Si el empleado es de otra área, verificar si hay lider de esa área para notificar
-  const esOtraArea  = esLider && areaEmp && String(areaEmp) !== String(areaLider);
+  const esOtraArea  = esLider && areaEmp && !scEsMiArea(areaEmp);
   const liderOtraArea= esOtraArea
-    ? USERS.find(u => u.role==='lider_area' && String(u.areaId)===String(areaEmp))
+    ? USERS.find(u => u.role==='lider_area' && (u.areas || [u.areaId]).map(String).includes(String(areaEmp)))
     : null;
 
   const disc = {
@@ -5686,7 +5720,7 @@ function saveDiscipinario() {
     creadoPorRol: SC.user?.role || '',
     fechaCreacion: new Date().toLocaleDateString('es-CO'),
     solicitadoPorLider: esLider,
-    areaIdSolicitante:  SC.user?.areaId || null,
+    areaIdSolicitante:  areaLider || null,
     // Si empleado es de otra área, requiere visto bueno del lider de esa área
     requiereVistoBuenoLider: esOtraArea,
     liderOtraAreaId:    liderOtraArea?.id || null,
@@ -5951,10 +5985,9 @@ function openDiscDetail(id) {
   const d   = SC.disciplinarios.find(x => x.id === id);
   if (!d) return;
   if (SC.user?.role === 'lider_area') {
-    const a = SC.user?.areaId != null && SC.user.areaId !== '' ? String(SC.user.areaId) : null;
-    const permitido = a && (empVisibleParaUsuario(d.empId)
-      || String(d.areaIdSolicitante || '') === a
-      || String(d.liderOtraAreaId || '') === a);
+    const permitido = scMisAreas().length && (empVisibleParaUsuario(d.empId)
+      || scEsMiArea(d.areaIdSolicitante)
+      || scEsMiArea(d.liderOtraAreaId) || d.liderOtraAreaId === SC.user?.id);
     if (!permitido) { showNotif('No tienes acceso a este proceso disciplinario', 'error'); return; }
   }
   const emp = SC.empleados.find(e => e.id === d.empId);
@@ -5997,7 +6030,7 @@ function openDiscDetail(id) {
     return `<div style="padding:10px 12px;border-left:3px solid var(--green);background:rgba(22,163,74,.04);border-radius:0 8px 8px 0;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
         <span style="font-weight:700;font-size:12px;color:var(--navy)">${e.icon} Etapa ${e.num} – ${e.label}</span>
-        <span style="font-size:10px;color:var(--text-muted)">${et.fecha||''} · ${et.responsable||''}</span>
+        <span style="font-size:10px;color:var(--text-muted)">${et.fecha||''} · ${escH(et.responsable||'')}</span>
       </div>
       ${et.notas ? `<div style="font-size:12px;color:var(--navy);line-height:1.5">${et.notas}</div>` : ''}
       ${et.sancion ? `<div style="margin-top:4px"><span class="badge badge-red">Sanción: ${et.sancion}</span></div>` : ''}
@@ -6084,7 +6117,7 @@ function openDiscDetail(id) {
     <div class="form-group mt-3">
       <label class="form-label">🗣️ Respuesta / Descargos del Empleado</label>
       ${d.respuestaEmp
-        ? `<div style="background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.2);border-radius:8px;padding:12px;font-size:13px">${d.respuestaEmp}</div>`
+        ? `<div style="background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.2);border-radius:8px;padding:12px;font-size:13px">${escH(d.respuestaEmp)}</div>`
         : `<div class="text-muted text-sm p-3" style="background:var(--surface);border-radius:8px">Pendiente de respuesta del empleado.</div>`}
     </div>`;
 
@@ -6100,9 +6133,9 @@ function openDiscDetail(id) {
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
       <div class="emp-avatar" style="width:48px;height:48px;font-size:18px">${emp?.name?.[0]||'?'}</div>
       <div style="flex:1">
-        <div style="font-weight:700;font-size:16px;color:var(--navy)">${emp?.name||'—'}</div>
-        <div class="text-sm text-muted">${emp?.cargo||''} · Proceso: ${tipo.icon} ${tipo.label}</div>
-        <div style="font-size:11px;color:var(--text-muted)">Abierto: ${d.fechaCreacion} · Por: ${d.creadoPor}</div>
+        <div style="font-weight:700;font-size:16px;color:var(--navy)">${escH(emp?.name||'—')}</div>
+        <div class="text-sm text-muted">${escH(emp?.cargo||'')} · Proceso: ${tipo.icon} ${tipo.label}</div>
+        <div style="font-size:11px;color:var(--text-muted)">Abierto: ${d.fechaCreacion} · Por: ${escH(d.creadoPor)}</div>
       </div>
       ${statusBadge(d.estado)}
     </div>
@@ -6252,7 +6285,7 @@ function renderDiscPortal() {
         </div>
         ${fechaLimiteResp ? `<div style="font-size:11px;color:var(--amber);margin-bottom:8px">⏰ ${fechaLimiteResp} (5 días hábiles desde notificación)</div>` : ''}
         ${d.respuestaEmp
-          ? `<div style="font-size:12px;background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.2);border-radius:8px;padding:10px;line-height:1.5">${d.respuestaEmp}</div>
+          ? `<div style="font-size:12px;background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.2);border-radius:8px;padding:10px;line-height:1.5">${escH(d.respuestaEmp)}</div>
              <div style="font-size:11px;color:var(--green);margin-top:6px">✅ Respuesta enviada</div>`
           : puedeResponder ? `
             <div class="form-group">
@@ -6317,7 +6350,7 @@ function renderDiscPortal() {
       <!-- Hechos imputados (etapa 3 en adelante) -->
       <div style="background:rgba(17,31,77,.04);border-radius:8px;padding:10px;margin-bottom:10px">
         <div style="font-weight:700;font-size:12px;color:var(--navy);margin-bottom:4px">📋 Hechos imputados</div>
-        <div style="font-size:12px;line-height:1.5">${d.descripcion}</div>
+        <div style="font-size:12px;line-height:1.5">${escH(d.descripcion)}</div>
       </div>
 
       ${bloqueDecision}
@@ -6418,7 +6451,7 @@ function renderEmpDisc(emp, container) {
         <div style="color:${tipo.color};font-weight:700">${tipo.icon} ${tipo.label}</div>
         <div class="flex gap-2">${statusBadge(d.estado)}<button class="btn btn-ghost btn-sm" onclick="openDiscDetail('${d.id}')">👁️ Ver</button></div>
       </div>
-      <div class="text-sm">${d.descripcion}</div>
+      <div class="text-sm">${escH(d.descripcion)}</div>
       <div class="text-xs text-muted mt-1">Fecha: ${d.fecha} · ${d.notificado?'Notificado':'Pendiente notificación'}</div>
       ${d.respuestaEmp?`<div class="info-box mt-2 text-xs">Respuesta del empleado: "${d.respuestaEmp.substring(0,60)}..."</div>`:''}
     </div>`;
@@ -6487,7 +6520,7 @@ function abrirVincularEmpleado(candId) {
       const libres   = vacante ? (vacante.total - ocupados) : '?';
       titulo.insertAdjacentHTML('afterend',
         `<div class="info-box mt-2" style="font-size:12px">
-          📋 Vinculando candidato <strong>${c.name}</strong> — ${c.cargo}<br>
+          📋 Vinculando candidato <strong>${escH(c.name)}</strong> — ${escH(c.cargo)}<br>
           ${vacante ? `🟢 Cupos disponibles: <strong>${libres} de ${vacante.total}</strong>` : '⚠️ Sin vacante configurada'}
           <br><strong style="color:var(--navy)">Selecciona la empresa contratante para este cargo</strong>
         </div>`
@@ -6949,7 +6982,7 @@ function renderHorarioEmp(emp, container) {
         <div class="form-group">
           <label class="form-label">Descripción del Horario</label>
           <textarea class="form-textarea" id="hor-descripcion" rows="3"
-            placeholder="Ej: Turno rotativo 6am-2pm / 2pm-10pm / 10pm-6am. Definir con coordinador de área...">${h.descripcion||''}</textarea>
+            placeholder="Ej: Turno rotativo 6am-2pm / 2pm-10pm / 10pm-6am. Definir con coordinador de área...">${escH(h.descripcion||'')}</textarea>
         </div>
       </div>
     </div>
@@ -7166,7 +7199,7 @@ function renderDescuentos() {
           const cuota = d.cuotas > 0 ? Math.round(d.monto / d.cuotas) : d.monto;
           const pagadas = d.cuotasPagadas || 0;
           return `<tr>
-            <td style="font-weight:600">${emp?.name||'—'}</td>
+            <td style="font-weight:600">${escH(emp?.name||'—')}</td>
             <td>${tipoLabel[d.tipo]||d.tipo}</td>
             <td style="font-weight:600">$${(d.monto||0).toLocaleString('es-CO')}</td>
             <td>${d.cuotas>1?`${pagadas}/${d.cuotas}`:'—'}</td>
@@ -7227,7 +7260,7 @@ function renderDescuentosEmp(emp, container) {
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
             <div>
               <div style="font-weight:700;font-size:13px">${tipoLabel[d.tipo]||d.tipo}</div>
-              <div class="text-sm text-muted">$${(d.monto||0).toLocaleString('es-CO')} total · Cuota: $${cuota.toLocaleString('es-CO')} · ${d.descripcion||''}</div>
+              <div class="text-sm text-muted">$${(d.monto||0).toLocaleString('es-CO')} total · Cuota: $${cuota.toLocaleString('es-CO')} · ${escH(d.descripcion||'')}</div>
               <div class="text-xs text-muted">${d.fecha||''}</div>
             </div>
             <span class="badge ${d.estado==='aprobado'||d.estado==='activo'?'badge-green':d.estado==='rechazado'?'badge-red':'badge-grey'}">${d.estado}</span>
@@ -7248,7 +7281,7 @@ function renderDescuentosEmp(emp, container) {
 function openNuevoDescuento() {
   const sel = document.getElementById('desc-emp');
   sel.innerHTML = SC.empleados.filter(e=>e.status==='activo')
-    .map(e => `<option value="${e.id}">${e.name}</option>`).join('');
+    .map(e => `<option value="${e.id}">${escH(e.name)}</option>`).join('');
   document.getElementById('desc-fecha').value = new Date().toISOString().split('T')[0];
   document.getElementById('desc-descripcion').value = '';
   document.getElementById('desc-monto').value = '';
@@ -7322,7 +7355,7 @@ const ESTADOS_PRESTAMO = {
   rechazado:     { label:'Rechazado',                       color:'red' },
 };
 function esLiderFinanciera() {
-  return SC.user?.role === 'lider_area' && String(SC.user?.areaId) === '5';
+  return SC.user?.role === 'lider_area' && scEsMiArea('5');
 }
 window.esLiderFinanciera = esLiderFinanciera;
 
@@ -7474,8 +7507,8 @@ function renderVacacionesAdmin() {
         <div style="display:flex;align-items:center;gap:12px">
           <div class="emp-avatar" style="width:40px;height:40px;font-size:16px">${emp.name[0]}</div>
           <div>
-            <div style="font-weight:700;font-size:14px;color:var(--navy)">${emp.name}</div>
-            <div class="text-sm text-muted">${emp.cargo}</div>
+            <div style="font-weight:700;font-size:14px;color:var(--navy)">${escH(emp.name)}</div>
+            <div class="text-sm text-muted">${escH(emp.cargo)}</div>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -7535,7 +7568,7 @@ function renderVacacionesAdmin() {
         const excede = v.dias > vI.diasDisponibles;
         return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px;border-top:1px solid var(--surface)">
           <div>
-            <span style="font-weight:600">${emp?.name||'—'}</span>
+            <span style="font-weight:600">${escH(emp?.name||'—')}</span>
             <span class="text-sm text-muted"> · ${v.inicio} → ${v.fin} (${v.dias} días hábiles${v.periodo?' · '+v.periodo:''})</span>
             ${v.vbJefe===true?'<span class="badge badge-blue" style="font-size:9px">✅ VB jefe</span>':''}
             ${excede?`<div style="font-size:11px;color:var(--red)">⚠️ Excede sus ${vI.diasDisponibles} días disponibles</div>`:`<div style="font-size:11px;color:var(--text-muted)">Disponibles: ${vI.diasDisponibles} días</div>`}
@@ -7580,7 +7613,7 @@ function renderNovedadesDiarias() {
   const areasSel = document.getElementById('nd-area-filtro');
   if (areasSel && areasSel.options.length <= 1) {
     SC.areas.forEach(a => areasSel.insertAdjacentHTML('beforeend',
-      `<option value="${a.id}">${a.icon} ${a.name}</option>`));
+      `<option value="${a.id}">${a.icon} ${escH(a.name)}</option>`));
   }
 
   // Rango de fechas
@@ -7655,7 +7688,7 @@ function renderNovedadesDiarias() {
         color  = 'var(--green)';
       }
       cruceRows.push(`<tr>
-        <td style="font-weight:600;font-size:12px">${nov.empName}</td>
+        <td style="font-weight:600;font-size:12px">${escH(nov.empName)}</td>
         <td class="text-xs">${nov.fecha}</td>
         <td><span style="background:${NOVEDAD_COLOR[nov.tipo]||'#888'};color:#fff;padding:2px 7px;border-radius:99px;font-size:11px">${TIPO_NOVEDAD_LABEL[nov.tipo]||nov.tipo}</span></td>
         <td>${marcaBio ? `${marcaBio.entrada||'—'} → ${marcaBio.salida||'—'}` : '<span class="text-muted text-xs">Sin registro</span>'}</td>
@@ -7694,12 +7727,12 @@ function renderNovedadesDiarias() {
               ? '<span style="background:#f0fdf4;color:#166534;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600">Líder</span>'
               : '<span style="background:#eff6ff;color:#1e40af;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600">Sistema</span>';
             return `<tr>
-              <td style="font-weight:600">${n.empName}</td>
-              <td class="text-xs text-muted">${area?.icon||''} ${area?.name||'—'}</td>
+              <td style="font-weight:600">${escH(n.empName)}</td>
+              <td class="text-xs text-muted">${area?.icon||''} ${escH(area?.name||'—')}</td>
               <td><span style="background:${NOVEDAD_COLOR[n.tipo]||'#888'};color:#fff;padding:2px 8px;border-radius:99px;font-size:11px">${TIPO_NOVEDAD_LABEL[n.tipo]||n.tipo}${n.horas?' · '+n.horas+'h':''}</span></td>
-              <td class="text-xs" style="max-width:180px">${n.desc||'—'}</td>
+              <td class="text-xs" style="max-width:180px">${escH(n.desc||'—')}</td>
               <td>${fuenteBadge}</td>
-              <td class="text-xs text-muted">${horStr}</td>
+              <td class="text-xs text-muted">${escH(horStr)}</td>
             </tr>`;
           }).join('')}</tbody>
         </table></div>`}
@@ -7724,14 +7757,14 @@ function renderNovedadesDiarias() {
         const novsEmp = todasLasNovs.filter(n => n.empId === emp.id && n.fecha === fecha);
         if (!novsEmp.length) return `<td style="border:1px solid var(--navy-border);min-width:42px;height:32px;padding:2px"></td>`;
         const chips = novsEmp.map(n =>
-          `<div style="background:${NOVEDAD_COLOR[n.tipo]||'#888'};border-radius:3px;padding:1px 3px;font-size:8px;color:#fff;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-bottom:1px" title="${n.empName} · ${TIPO_NOVEDAD_LABEL[n.tipo]||n.tipo}">${TIPO_NOVEDAD_LABEL[n.tipo]?.split(' ')[0]||'📝'}</div>`
+          `<div style="background:${NOVEDAD_COLOR[n.tipo]||'#888'};border-radius:3px;padding:1px 3px;font-size:8px;color:#fff;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-bottom:1px" title="${escH(n.empName)} · ${TIPO_NOVEDAD_LABEL[n.tipo]||n.tipo}">${TIPO_NOVEDAD_LABEL[n.tipo]?.split(' ')[0]||'📝'}</div>`
         ).join('');
         return `<td style="border:1px solid var(--navy-border);min-width:42px;padding:2px;vertical-align:top">${chips}</td>`;
       }).join('');
       return `<tr>
         <td style="min-width:160px;padding:4px 8px;border-right:2px solid var(--navy-border);position:sticky;left:0;background:var(--bg-card);z-index:2;font-size:12px">
-          <div style="font-weight:600;color:var(--navy)">${emp.name.split(' ').slice(0,2).join(' ')}</div>
-          <div style="font-size:10px;color:var(--text-muted)">${area?.icon||''} ${area?.name||'—'}</div>
+          <div style="font-weight:600;color:var(--navy)">${escH(emp.name.split(' ').slice(0,2).join(' '))}</div>
+          <div style="font-size:10px;color:var(--text-muted)">${area?.icon||''} ${escH(area?.name||'—')}</div>
         </td>${cells}
       </tr>`;
     }).join('');
@@ -7765,10 +7798,10 @@ function renderNovedadesDiarias() {
 
 // ── Novedades Área (Líder) ────────────────────────────────────
 function getMisEmps() {
-  const areaId = SC.user?.areaId;
-  if (SC.user?.role === 'lider_area' && !areaId) return []; // fail-closed
+  const esLider = SC.user?.role === 'lider_area';
+  if (esLider && !scMisAreas().length) return []; // fail-closed
   return SC.empleados.filter(e =>
-    e.status !== 'retirado' && (areaId ? String(e.areaId) === String(areaId) : true)
+    e.status !== 'retirado' && (esLider ? scEsMiArea(e.areaId) : true)
   ).sort((a,b) => a.name.localeCompare(b.name, 'es'));
 }
 
@@ -7863,8 +7896,8 @@ function renderNovedadesAreaCalendar() {
 
     return `<tr>
       <td style="min-width:160px;padding:4px 8px;border-right:2px solid var(--navy-border);position:sticky;left:0;background:var(--bg-card);z-index:2">
-        <div style="font-weight:600;font-size:12px;color:var(--navy)">${statusDot} ${emp.name.split(' ').slice(0,2).join(' ')}</div>
-        <div style="font-size:10px;color:var(--text-muted)">${emp.cargo} · ${horStr}</div>
+        <div style="font-weight:600;font-size:12px;color:var(--navy)">${statusDot} ${escH(emp.name.split(' ').slice(0,2).join(' '))}</div>
+        <div style="font-size:10px;color:var(--text-muted)">${escH(emp.cargo)} · ${horStr}</div>
       </td>
       ${cells}
     </tr>`;
@@ -7897,8 +7930,8 @@ function renderNovedadesAreaCalendar() {
       <table style="border-collapse:collapse;width:100%;table-layout:fixed">
         <thead>
           <tr>
-            <th style="min-width:160px;background:var(--navy);color:#fff;padding:8px;font-size:11px;text-align:left;position:sticky;left:0;z-index:3">
-              ${area ? area.icon+' '+area.name : 'Mi Equipo'} (${misEmps.length})
+            <th style="min-width:160px;background:var(--navy);color:#fff;padding:8px;font-size:11px;text-align:left;position:sticky;left:0;z-index:3" title="${scMisAreas().length > 1 ? scMisAreasTxt() : ''}">
+              ${scMisAreas().length > 1 ? '👥 ' + scMisAreas().length + ' áreas' : area ? area.icon+' '+area.name : 'Mi Equipo'} (${misEmps.length})
             </th>
             ${diasHdr}
           </tr>
@@ -7921,10 +7954,10 @@ function renderNovedadesAreaCalendar() {
           const emp2 = SC.empleados.find(e=>e.id===n.empId);
           return `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--navy-border)">
             <div>
-              <span style="font-weight:600;font-size:13px">${emp2?.name||'—'}</span>
+              <span style="font-weight:600;font-size:13px">${escH(emp2?.name||'—')}</span>
               <span style="font-size:11px;color:var(--text-muted);margin:0 8px">${n.fecha}</span>
               <span style="background:${NOVEDAD_COLOR[n.tipo]||'#888'};color:#fff;padding:2px 8px;border-radius:99px;font-size:11px">${TIPO_NOVEDAD_LABEL[n.tipo]||n.tipo}${n.horas?' · '+n.horas+'h':''}</span>
-              ${n.descripcion?`<span style="font-size:11px;color:var(--text-muted);margin-left:6px">${n.descripcion}</span>`:''}
+              ${n.descripcion?`<span style="font-size:11px;color:var(--text-muted);margin-left:6px">${escH(n.descripcion)}</span>`:''}
             </div>
             <button onclick="eliminarNovedadArea('${n.id}')" style="border:none;background:none;color:var(--text-muted);cursor:pointer;font-size:18px;line-height:1">×</button>
           </div>`;
@@ -7939,7 +7972,7 @@ function openNuevaNovedadArea() {
 function openNuevaNovedadAreaFecha(fecha, empIdPreset) {
   const misEmps = getMisEmps();
   const sel = document.getElementById('nav-emp');
-  sel.innerHTML = misEmps.map(e=>`<option value="${e.id}" ${e.id===empIdPreset?'selected':''}>${e.name}</option>`).join('');
+  sel.innerHTML = misEmps.map(e=>`<option value="${e.id}" ${e.id===empIdPreset?'selected':''}>${escH(e.name)}</option>`).join('');
   document.getElementById('nav-fecha').value = fecha;
   document.getElementById('nav-horas').value = '';
   document.getElementById('nav-descripcion').value = '';
@@ -7958,7 +7991,8 @@ function saveNovedadArea() {
     id: 'na'+Date.now(),
     empId, fecha, tipo, horas, descripcion: desc,
     reportadoPor: SC.user?.name||'',
-    areaId: SC.user?.areaId||null,
+    // Área del colaborador (el líder puede tener varias áreas)
+    areaId: SC.empleados.find(e => e.id === empId)?.areaId || SC.user?.areaId || null,
   });
   saveNovedadesAreaLocal();
   const lastNov = SC.novedadesArea[SC.novedadesArea.length-1];
@@ -8116,7 +8150,7 @@ function procesarBiometrico() {
 function openCargarMalla() {
   const sel = document.getElementById('malla-emp');
   sel.innerHTML = SC.empleados.filter(e=>e.status==='activo')
-    .map(e=>`<option value="${e.id}">${e.name}</option>`).join('');
+    .map(e=>`<option value="${e.id}">${escH(e.name)}</option>`).join('');
   const hoy = new Date();
   document.getElementById('malla-periodo').value = `${hoy.getFullYear()}-${String(hoy.getMonth()+1).padStart(2,'0')}`;
   generarMallaGrid();
@@ -8222,7 +8256,7 @@ function renderMallaArea() {
       ${misEmps.map(emp => {
         const mallas = SC.mallas?.[emp.id] || {};
         const periodos = Object.keys(mallas).sort().reverse();
-        if (!periodos.length) return `<div style="padding:8px 0;border-bottom:1px solid var(--navy-border);font-size:13px;color:var(--text-muted)">${emp.name} — Sin malla registrada</div>`;
+        if (!periodos.length) return `<div style="padding:8px 0;border-bottom:1px solid var(--navy-border);font-size:13px;color:var(--text-muted)">${escH(emp.name)} — Sin malla registrada</div>`;
         return periodos.map(p => {
           const m = mallas[p];
           const totalNorm = (m.normal||[]).reduce((s,h)=>s+h,0);
@@ -8232,7 +8266,7 @@ function renderMallaArea() {
           return `<div style="padding:10px 0;border-bottom:1px solid var(--navy-border)">
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
-                <span style="font-weight:600;font-size:13px">${emp.name}</span>
+                <span style="font-weight:600;font-size:13px">${escH(emp.name)}</span>
                 <span style="font-size:11px;color:var(--text-muted);margin-left:8px">${p}</span>
               </div>
               <div style="display:flex;gap:12px;font-size:12px">
@@ -8413,7 +8447,7 @@ function buildPerfilCargoEmpHTML(emp) {
     return `<div class="glass-card p-4 mt-4" style="border-left:4px solid #e5e7eb">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <div>
-          <div style="font-weight:700;font-size:14px;color:var(--navy)">🎯 Perfil del Cargo: ${emp.cargo}</div>
+          <div style="font-weight:700;font-size:14px;color:var(--navy)">🎯 Perfil del Cargo: ${escH(emp.cargo)}</div>
           <div class="text-sm text-muted mt-1">Este cargo aún no tiene perfil definido.</div>
         </div>
         ${can('write') ? `<button class="btn btn-ghost btn-sm" onclick="showView('perfiles-cargo');openPerfilCargo('${emp.cargo.replace(/'/g,"\\'")}')">
@@ -8446,7 +8480,7 @@ function buildPerfilCargoEmpHTML(emp) {
   return `<div class="glass-card p-4 mt-4" style="border-left:4px solid var(--navy)">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;flex-wrap:wrap;gap:8px">
       <div>
-        <div style="font-weight:700;font-size:14px;color:var(--navy)">🎯 Perfil del Cargo: ${emp.cargo}</div>
+        <div style="font-weight:700;font-size:14px;color:var(--navy)">🎯 Perfil del Cargo: ${escH(emp.cargo)}</div>
         <div class="text-xs text-muted mt-1">Rango: $${salMin.toLocaleString('es-CO')} – $${salMax.toLocaleString('es-CO')}</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
@@ -8525,12 +8559,12 @@ function checkDiscEmpArea() {
   const warn   = document.getElementById('disc-emp-area-warn');
   if (!warn || !empId || SC.user?.role !== 'lider_area') return;
   const emp    = SC.empleados.find(e => e.id === empId);
-  const esOtra = emp && SC.user?.areaId && String(emp.areaId) !== String(SC.user.areaId);
+  const esOtra = emp && scMisAreas().length && !scEsMiArea(emp.areaId);
   warn.style.display = esOtra ? '' : 'none';
   // Actualizar texto con nombre del área
   if (esOtra) {
     const area = SC.areas.find(a => String(a.id) === String(emp.areaId));
-    warn.innerHTML = `⚠️ <strong>Este empleado pertenece a ${area?.icon||''} ${area?.name||'otra área'}.</strong> 
+    warn.innerHTML = `⚠️ <strong>Este empleado pertenece a ${area?.icon||''} ${escH(area?.name||'otra área')}.</strong> 
       El líder de esa área recibirá esta solicitud y deberá dar una primera respuesta antes de que RRHH proceda.`;
   }
 }
@@ -8710,7 +8744,7 @@ function renderDenunciasAdmin() {
               <div>
                 <span style="font-weight:700;font-size:13px">${tp.icon} ${tp.label}</span>
                 <span class="text-xs text-muted" style="margin-left:8px">${d.fecha||'—'} · ${d.anonimo?'<span style="color:var(--amber)">Anónimo</span>':d.empName||'—'}</span>
-                <div style="font-size:12px;margin-top:4px;max-width:600px;color:var(--navy)">${d.descripcion}</div>
+                <div style="font-size:12px;margin-top:4px;max-width:600px;color:var(--navy)">${escH(d.descripcion)}</div>
                 ${d.involucrados?`<div style="font-size:11px;color:var(--text-muted)">Involucrados: ${d.involucrados}</div>`:''}
               </div>
               <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
@@ -8763,7 +8797,7 @@ function renderAreas() {
     tb.insertAdjacentHTML('beforeend', `
       <tr>
         <td style="font-size:20px">${a.icon}</td>
-        <td style="font-weight:600">${a.name}</td>
+        <td style="font-weight:600">${escH(a.name)}</td>
         <td class="text-sm text-muted">${a.desc}</td>
         <td><span class="badge badge-navy">${empCnt}</span></td>
         <td><span class="badge badge-blue">${candCnt}</span></td>
@@ -9001,8 +9035,8 @@ function renderPortalRetirado() {
       <div class="flex items-center gap-4">
         <div class="emp-detail-avatar" style="width:60px;height:60px;font-size:22px;opacity:.7">${emp?.name?.[0]||'?'}</div>
         <div>
-          <div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--navy)">${emp?.name||'—'}</div>
-          <div class="text-sm text-muted">${emp?.cargo||''} · ${emp?.fechaRetiro?'Fecha de retiro: '+emp.fechaRetiro:''}</div>
+          <div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--navy)">${escH(emp?.name||'—')}</div>
+          <div class="text-sm text-muted">${escH(emp?.cargo||'')} · ${emp?.fechaRetiro?'Fecha de retiro: '+emp.fechaRetiro:''}</div>
           <span class="badge badge-red mt-1">Empleado Retirado</span>
         </div>
       </div>
@@ -9020,7 +9054,7 @@ function renderPortalRetirado() {
   if(!contratos.length){ html+='<div class="text-muted text-sm mb-3">No hay contratos disponibles. Solicítalos a Recursos Humanos.</div>'; }
   contratos.forEach((c,i)=>{
     const url = c.driveUrl || (c.driveId ? driveViewUrl(c.driveId) : null);
-    html+=`<div class="doc-item ok"><div class="doc-icon">📄</div><div class="doc-info"><div class="doc-name">${c.nombre||'Contrato'}</div><div class="doc-meta">${c.fecha||''}</div></div>${
+    html+=`<div class="doc-item ok"><div class="doc-icon">📄</div><div class="doc-info"><div class="doc-name">${escH(c.nombre||'Contrato')}</div><div class="doc-meta">${c.fecha||''}</div></div>${
       url ? `<a href="${url}" target="_blank" class="btn btn-ghost btn-sm">👁️ Ver</a>`
           : c.fileData ? `<button class="btn btn-ghost btn-sm" onclick="viewDocFromList('${emp.id}','contratos',${i})">👁️ Ver</button>` : ''}</div>`;
   });
@@ -9029,7 +9063,7 @@ function renderPortalRetirado() {
   if(!nomina.length){ html+='<div class="text-muted text-sm mb-3">No hay desprendibles disponibles.</div>'; }
   nomina.forEach((n,i)=>{
     const url = n.driveUrl || (n.driveId ? driveViewUrl(n.driveId) : null);
-    html+=`<div class="doc-item ok"><div class="doc-icon">💰</div><div class="doc-info"><div class="doc-name">${n.nombre||'Nómina'}</div><div class="doc-meta">${n.fecha||''}</div></div>${
+    html+=`<div class="doc-item ok"><div class="doc-icon">💰</div><div class="doc-info"><div class="doc-name">${escH(n.nombre||'Nómina')}</div><div class="doc-meta">${n.fecha||''}</div></div>${
       url ? `<a href="${url}" target="_blank" class="btn btn-ghost btn-sm">👁️ Ver</a>`
           : n.fileData ? `<button class="btn btn-ghost btn-sm" onclick="viewDocFromList('${emp.id}','nomina',${i})">👁️ Ver</button>` : ''}</div>`;
   });
@@ -9045,7 +9079,7 @@ function renderPortalRetirado() {
       const d = docs[t.id];
       const url = d.driveUrl || (d.driveFileId ? driveViewUrl(d.driveFileId) : null);
       html += `<div class="doc-item ok"><div class="doc-icon">${d.aprobado?'✅':'📄'}</div>
-        <div class="doc-info"><div class="doc-name">${t.name}</div>
+        <div class="doc-info"><div class="doc-name">${escH(t.name)}</div>
         <div class="doc-meta">${d.fecha||''} · ${d.fileName||''}</div></div>${
         url ? `<a href="${url}" target="_blank" class="btn btn-ghost btn-sm">👁️ Ver</a>`
             : d.fileData ? `<button class="btn btn-ghost btn-sm" onclick="viewDocFile('${emp.id}','${t.id}')">👁️ Ver</button>` : ''}</div>`;
@@ -9309,7 +9343,7 @@ function renderNovedadesPanel() {
             const tipo = TIPOS_NOVEDAD[n.tipo]||{label:n.tipo,tipo:'devengado'};
             const color= tipo.tipo==='devengado'?'var(--green)':'var(--red)';
             return `<tr>
-              <td><div style="font-weight:500">${emp?.name||'—'}</div><div class="text-xs text-muted">${emp?.cargo||''}</div></td>
+              <td><div style="font-weight:500">${escH(emp?.name||'—')}</div><div class="text-xs text-muted">${escH(emp?.cargo||'')}</div></td>
               <td class="text-xs">${n.periodo}</td>
               <td><span style="color:${color};font-size:11px">${tipo.tipo==='devengado'?'▲':'▼'} ${tipo.label}</span></td>
               <td class="text-center">${n.cantidad||'—'}</td>
@@ -9487,7 +9521,7 @@ function renderSiigoMultiempresa() {
       <div id="siigo-row-${emp.id}" class="glass-card p-4 mb-3" style="border-left:4px solid ${activa?'var(--green)':config?'var(--amber)':'var(--navy-border)'}">
         <div class="flex justify-between items-center flex-wrap gap-3 mb-3">
           <div>
-            <div style="font-weight:700;font-size:14px;color:var(--navy)">${emp.name}</div>
+            <div style="font-weight:700;font-size:14px;color:var(--navy)">${escH(emp.name)}</div>
             <div class="text-xs text-muted">NIT: ${emp.nit}</div>
           </div>
           <div class="flex gap-2 items-center">
@@ -9750,6 +9784,50 @@ function drivePreviewUrl(fileId) {
   if (String(fileId).includes('/')) return storageUrl(fileId);
   return `https://drive.google.com/file/d/${fileId}/preview`;
 }
+
+// ─── Archivos privados (supabase_seguridad_rls.sql) ───────────
+// Los buckets 'documentos' y 'bodega' ya no son públicos. Los enlaces
+// guardados (…/object/public/…) se abren pidiendo a Supabase un enlace
+// firmado de 10 minutos con la sesión del usuario: solo funciona si
+// tiene permiso sobre ese archivo.
+const SC_RE_ARCHIVO = /\/storage\/v1\/object\/public\/(documentos|bodega)\/([^?#]+)/;
+async function scUrlFirmada(url) {
+  const m = String(url || '').match(SC_RE_ARCHIVO);
+  if (!m) return url;
+  if (typeof asegurarSesion === 'function') await asegurarSesion();
+  const res = await fetch(`${SB_URL}/storage/v1/object/sign/${m[1]}/${m[2]}`, {
+    method: 'POST',
+    headers: { 'apikey': SB_KEY, 'Authorization': `Bearer ${tokenActual()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 600 }),
+  });
+  if (!res.ok) throw new Error([400, 403, 404].includes(res.status)
+    ? 'No tienes acceso a este archivo o ya no existe' : 'No se pudo abrir el archivo (' + res.status + ')');
+  const j = await res.json();
+  return `${SB_URL}/storage/v1${j.signedURL || j.signedUrl}`;
+}
+async function scAbrirArchivo(url) {
+  const w = scOpenOriginal('', '_blank');   // se abre en el clic para que el navegador no la bloquee
+  try {
+    const u = await scUrlFirmada(url);
+    if (w) w.location.href = u; else scOpenOriginal(u, '_blank');
+  } catch (e) {
+    if (w) w.close();
+    if (typeof showNotif === 'function') showNotif(e.message, 'error');
+  }
+}
+const scOpenOriginal = window.open.bind(window);
+window.open = function (url, ...resto) {
+  if (SC_RE_ARCHIVO.test(String(url || ''))) { scAbrirArchivo(url); return null; }
+  return scOpenOriginal(url, ...resto);
+};
+// Enlaces <a href="…/object/public/…"> en cualquier pantalla
+document.addEventListener('click', ev => {
+  const a = ev.target?.closest?.('a[href]');
+  if (!a || !SC_RE_ARCHIVO.test(a.href)) return;
+  ev.preventDefault(); ev.stopPropagation();
+  scAbrirArchivo(a.href);
+}, true);
+window.scUrlFirmada = scUrlFirmada; window.scAbrirArchivo = scAbrirArchivo;
 
 // Cola de archivos pendientes cuando no hay conexión
 function addDrivePending(data, name, folder, sub) {
@@ -10217,7 +10295,7 @@ function openUserMgmt() {
         <div class="form-grid">
           <div class="form-group mb-2">
             <label class="form-label">Nombre</label>
-            <input class="form-input" id="um-name-${u.id}" value="${u.name}" placeholder="Nombre del usuario">
+            <input class="form-input" id="um-name-${u.id}" value="${escH(u.name)}" placeholder="Nombre del usuario">
           </div>
           <div class="form-group mb-2">
             <label class="form-label">Usuario (login)</label>
@@ -10238,7 +10316,7 @@ function openUserMgmt() {
 
   // ── Sección: Líderes de Área ──
   const lideres = USERS.filter(u => u.role === 'lider_area');
-  const areasOpts = SC.areas.map(a => `<option value="${a.id}">${a.icon} ${a.name}</option>`).join('');
+  const areasOpts = SC.areas.map(a => `<option value="${a.id}">${a.icon} ${escH(a.name)}</option>`).join('');
 
   container.insertAdjacentHTML('beforeend', `
     <div style="font-weight:700;font-size:13px;color:var(--navy);text-transform:uppercase;letter-spacing:.5px;margin:20px 0 12px;padding-bottom:6px;border-bottom:2px solid var(--navy-border)">
@@ -10252,7 +10330,7 @@ function openUserMgmt() {
         <label class="form-label">Seleccionar empleado del sistema *</label>
         <select class="form-select" id="nl-emp-sel" onchange="toggleNuevoLiderFields()">
           <option value="__nuevo__">— Crear usuario nuevo (no empleado) —</option>
-          ${SC.empleados.filter(e=>e.status==='activo').sort((a,b)=>a.name.localeCompare(b.name,'es')).map(e=>`<option value="${e.id}">${e.name} (${e.cargo})</option>`).join('')}
+          ${SC.empleados.filter(e=>e.status==='activo').sort((a,b)=>a.name.localeCompare(b.name,'es')).map(e=>`<option value="${e.id}">${escH(e.name)} (${escH(e.cargo)})</option>`).join('')}
         </select>
         <div style="font-size:11px;color:var(--text-muted);margin-top:4px">El empleado usará su número de cédula como usuario y contraseña inicial.</div>
       </div>
@@ -10290,7 +10368,7 @@ function openUserMgmt() {
       <div class="glass-card p-4 mb-3">
         <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
           <div>
-            <div style="font-weight:700;font-size:14px;color:var(--navy)">${u.name}</div>
+            <div style="font-weight:700;font-size:14px;color:var(--navy)">${escH(u.name)}</div>
             <div class="text-xs text-muted">Usuario: ${u.user} · Área: ${area ? area.icon+' '+area.name : '⚠️ Sin área asignada'}</div>
           </div>
           <div class="flex gap-2">
@@ -10301,7 +10379,7 @@ function openUserMgmt() {
         <div class="form-grid">
           <div class="form-group mb-2">
             <label class="form-label">Nombre</label>
-            <input class="form-input" id="um-name-${u.id}" value="${u.name}">
+            <input class="form-input" id="um-name-${u.id}" value="${escH(u.name)}">
           </div>
           <div class="form-group mb-2">
             <label class="form-label">Usuario</label>
@@ -10314,7 +10392,7 @@ function openUserMgmt() {
           <div class="form-group mb-2">
             <label class="form-label">Área asignada</label>
             <select class="form-select" id="um-area-${u.id}">
-              ${SC.areas.map(a=>`<option value="${a.id}" ${String(a.id)===String(u.areaId)?'selected':''}>${a.icon} ${a.name}</option>`).join('')}
+              ${SC.areas.map(a=>`<option value="${a.id}" ${String(a.id)===String(u.areaId)?'selected':''}>${a.icon} ${escH(a.name)}</option>`).join('')}
             </select>
           </div>
         </div>
@@ -10640,13 +10718,13 @@ function openVacantesPanel() {
   const selArea = document.getElementById('vac-area');
   if (selArea) {
     selArea.innerHTML = '<option value="">Seleccionar área...</option>';
-    SC.areas.forEach(a => selArea.insertAdjacentHTML('beforeend', `<option value="${a.id}">${a.icon} ${a.name}</option>`));
+    SC.areas.forEach(a => selArea.insertAdjacentHTML('beforeend', `<option value="${a.id}">${a.icon} ${escH(a.name)}</option>`));
   }
   // Poblar empresas
   const selEmp = document.getElementById('vac-empresa');
   if (selEmp) {
     selEmp.innerHTML = '<option value="">Seleccionar empresa...</option>';
-    SC.empresas.forEach(e => selEmp.insertAdjacentHTML('beforeend', `<option value="${e.id}">${e.name}</option>`));
+    SC.empresas.forEach(e => selEmp.insertAdjacentHTML('beforeend', `<option value="${e.id}">${escH(e.name)}</option>`));
   }
   renderVacantesList();
   openModal('modal-vacantes');
@@ -10675,8 +10753,8 @@ function renderVacantesList() {
         html += `<div class="glass-card p-4 mb-3" style="border-left:4px solid var(--green)">
           <div class="flex justify-between items-start flex-wrap gap-2 mb-2">
             <div>
-              <div style="font-weight:700;font-size:14px;color:var(--navy)">${v.cargo}</div>
-              <div class="text-xs text-muted">${area?.icon||''} ${area?.name||'—'} · Aplica a todas las empresas del grupo</div>
+              <div style="font-weight:700;font-size:14px;color:var(--navy)">${escH(v.cargo)}</div>
+              <div class="text-xs text-muted">${area?.icon||''} ${escH(area?.name||'—')} · Aplica a todas las empresas del grupo</div>
               <div class="text-xs text-muted">Abierta: ${v.fechaApertura}</div>
             </div>
             <div class="flex gap-2 items-center">
@@ -10688,7 +10766,7 @@ function renderVacantesList() {
           <div style="height:6px;background:var(--surface);border-radius:99px;overflow:hidden">
             <div style="height:100%;width:${Math.min(pct,100)}%;background:${pct>=100?'var(--green)':'var(--blue)'};border-radius:99px;transition:width .6s"></div>
           </div>
-          ${v.descripcion ? `<div class="text-xs text-muted mt-2">${v.descripcion}</div>` : ''}
+          ${v.descripcion ? `<div class="text-xs text-muted mt-2">${escH(v.descripcion)}</div>` : ''}
         </div>`;
       });
     }
@@ -10698,7 +10776,7 @@ function renderVacantesList() {
       cubiertas.forEach(v => {
         const empresa = SC.empresas.find(e => e.id === v.empresaId);
         html += `<div class="glass-card p-3 mb-2" style="opacity:.6">
-          <div style="font-weight:600;font-size:13px">${v.cargo} <span class="text-muted">— ${empresa?.name||'—'}</span></div>
+          <div style="font-weight:600;font-size:13px">${escH(v.cargo)} <span class="text-muted">— ${escH(empresa?.name||'—')}</span></div>
           <div class="text-xs text-muted">Cerrada: ${v.fechaCierre||'—'} · ${v.total} cupo(s)</div>
         </div>`;
       });
@@ -10852,7 +10930,7 @@ async function registrarAuditoria(accion, entidad, entidadId, detalle) {
 function puedeSubirNominaMensual() {
   const r = SC.user?.role;
   if (['superadmin','analista_rrhh','lider_rrhh'].includes(r)) return true;      // RRHH
-  if (r === 'lider_area' && String(SC.user?.areaId) === '5')   return true;      // Financiera
+  if (r === 'lider_area' && scEsMiArea('5'))   return true;      // Financiera
   return false;
 }
 function puedeVerNominaMensual() {
@@ -10924,7 +11002,7 @@ function saveNominaFormato() {
   if (file.size > 15*1024*1024) { showNotif('El archivo supera los 15 MB permitidos','error'); return; }
 
   const areaNombre = SC.user?.role === 'lider_area'
-    ? (SC.areas.find(a => String(a.id) === String(SC.user?.areaId))?.name || 'Financiera')
+    ? (SC.areas.find(a => String(a.id) === '5')?.name || 'Financiera')
     : 'Recursos Humanos';
 
   const reader = new FileReader();
@@ -11003,7 +11081,7 @@ function renderReporteria() {
       <tbody>
         ${filas.map(r => `
           <tr style="${r.destaca?'background:rgba(17,31,77,.05);font-weight:600':''}">
-            <td>${r.a.icon||''} ${r.a.name}</td>
+            <td>${r.a.icon||''} ${escH(r.a.name)}</td>
             <td class="text-center">${r.activos}</td>
             <td class="text-center">${r.perms.length}</td>
             <td class="text-center">${r.perms.filter(p=>p.status==='aprobado').length}</td>
@@ -11217,6 +11295,13 @@ async function cargarPerfil() {
   const p = perfiles && perfiles[0];
   if (!p) return null;
   if (p.activo === false) return null;   // cuenta desactivada
+  // Todas las áreas que lidera (titular o encargado) — supabase_lider_multiarea.sql
+  let areas = [], areasTipo = {};
+  if (p.rol === 'lider_area') {
+    const r = await sbFetch('rpc/mis_areas_lider', 'POST', {});
+    if (Array.isArray(r)) r.forEach(x => { areas.push(String(x.area_id)); areasTipo[String(x.area_id)] = x.tipo; });
+    if (p.area_id && !areas.includes(String(p.area_id))) areas.unshift(String(p.area_id));
+  }
 
   const NOMBRE_ROL = {
     superadmin:'Super Admin', analista_rrhh:'Analista RRHH', lider_rrhh:'Líder RRHH',
@@ -11237,6 +11322,8 @@ async function cargarPerfil() {
     roleName: NOMBRE_ROL[p.rol] || p.rol,
     canWrite: !['gerencia'].includes(p.rol),
     areaId:   p.area_id || null,
+    areas,                       // ['5','3'] — todas sus áreas de líder
+    areasTipo,                   // { '5':'titular', '3':'encargo' }
     empId:    empId || null,
     cedula:   p.cedula || '',
     debeCambiarPassword: p.debe_cambiar_password === true,
@@ -11459,10 +11546,10 @@ function renderSolicitudesCert() {
         const emp = SC.empleados.find(e => e.id === s.empId);
         const t   = TIPOS_CERTIFICADO.find(x => x.id === s.tipo);
         return `<tr>
-          <td style="font-weight:600">${emp?.name || '—'}${emp?.status==='retirado'?' <span class="badge badge-red" style="font-size:9px">Retirado</span>':''}</td>
+          <td style="font-weight:600">${escH(emp?.name || '—')}${emp?.status==='retirado'?' <span class="badge badge-red" style="font-size:9px">Retirado</span>':''}</td>
           <td>${t?.icon || ''} ${t?.name || s.tipo}</td>
           <td class="text-sm">${s.dirigidoA || '—'}</td>
-          <td class="text-sm text-muted">${s.motivo || '—'}</td>
+          <td class="text-sm text-muted">${escH(s.motivo || '—')}</td>
           <td class="text-sm text-muted">${s.fecha || '—'}</td>
           <td><span class="badge ${s.estado==='emitido'?'badge-green':s.estado==='rechazado'?'badge-red':'badge-yellow'}">${
             s.estado==='emitido' ? '✅ Emitido' : s.estado==='rechazado' ? '❌ Rechazado' : '⏳ Pendiente'}</span></td>
@@ -11494,7 +11581,7 @@ function buildCertificadosHTML(emp) {
         : `<button class="btn btn-ghost btn-sm full-w" onclick="solicitarCertificado('${c.id}')">📤 Solicitar</button>`;
       return `<div class="glass-card p-4">
         <div style="font-size:28px;margin-bottom:8px">${c.icon}</div>
-        <div style="font-weight:600;font-size:13px;color:var(--navy);margin-bottom:4px">${c.name}</div>
+        <div style="font-weight:600;font-size:13px;color:var(--navy);margin-bottom:4px">${escH(c.name)}</div>
         <div class="text-xs text-muted mb-3">${c.desc}</div>
         ${accion}
       </div>`;
@@ -11519,7 +11606,7 @@ function buildCertificadosHTML(emp) {
       const dl = (s.estado === 'emitido' && s.archivoUrl)
         ? `<a href="${s.archivoUrl}" target="_blank" class="btn btn-primary btn-sm">⬇️ Descargar</a>` : '—';
       html += `<tr>
-        <td>${t.icon} ${t.name}</td>
+        <td>${t.icon} ${escH(t.name)}</td>
         <td class="text-sm text-muted">${s.dirigidoA||'—'}</td>
         <td class="text-sm text-muted">${s.fecha||'—'}</td>
         <td>${estado}</td>
@@ -11675,7 +11762,7 @@ function renderSolicitudesCambio() {
         const emp = SC.empleados.find(e => e.id === s.empId);
         const c   = CAMPOS_SOLICITABLES[s.campo] || { label:s.campo, icon:'📝' };
         return `<tr>
-          <td style="font-weight:600">${emp?.name || '—'}</td>
+          <td style="font-weight:600">${escH(emp?.name || '—')}</td>
           <td>${c.icon} ${c.label}</td>
           <td class="text-sm text-muted">${s.valorActual || '—'}</td>
           <td class="text-sm" style="font-weight:600">${s.valorNuevo}${s.datosExtra?`<div class="text-xs text-muted">${s.datosExtra}</div>`:''}</td>
@@ -11683,7 +11770,7 @@ function renderSolicitudesCambio() {
           <td class="text-sm text-muted">${s.fecha}</td>
           <td><span class="badge ${s.estado==='aprobado'?'badge-green':s.estado==='rechazado'?'badge-red':'badge-yellow'}">${
             s.estado==='aprobado'?'✅ Aprobado':s.estado==='rechazado'?'❌ Rechazado':'⏳ Pendiente'}</span>
-            ${s.motivoRechazo?`<div class="text-xs text-muted">${s.motivoRechazo}</div>`:''}</td>
+            ${s.motivoRechazo?`<div class="text-xs text-muted">${escH(s.motivoRechazo)}</div>`:''}</td>
           <td>${s.estado==='solicitado' && esRRHHoAdmin()
             ? `<button class="btn btn-primary btn-sm" onclick="aprobarCambioDatos('${s.id}')">✅</button>
                <button class="btn btn-danger btn-sm" onclick="rechazarCambioDatos('${s.id}')">✗</button>` : '—'}</td>
@@ -11704,7 +11791,7 @@ function buildSolicitudCambioHTML(emp) {
         const ult = mias.filter(s=>s.campo===k).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''))[0];
         let estado = '';
         if (ult?.estado === 'solicitado') estado = '<span class="badge badge-yellow" style="font-size:9px">⏳ En revisión</span>';
-        else if (ult?.estado === 'rechazado') estado = `<span class="badge badge-red" style="font-size:9px" title="${ult.motivoRechazo||''}">❌ Rechazado</span>`;
+        else if (ult?.estado === 'rechazado') estado = `<span class="badge badge-red" style="font-size:9px" title="${escH(ult.motivoRechazo||'')}">❌ Rechazado</span>`;
         return `<div style="border:1px solid var(--navy-border);border-radius:8px;padding:10px">
           <div style="font-size:12px;font-weight:600;color:var(--navy)">${c.icon} ${c.label}</div>
           <div class="text-xs text-muted" style="margin:2px 0 6px">${emp[k] || 'Sin registrar'}</div>
@@ -11845,8 +11932,8 @@ function renderEmpRetro(emp, container) {
         <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap">
           <div style="flex:1;min-width:200px">
             <div style="font-weight:700;color:var(--navy)">${t.icon} ${r.titulo || t.label}</div>
-            <div class="text-xs text-muted" style="margin:2px 0 8px">${t.label} · ${r.fecha} · por ${r.creadoPor}</div>
-            <div class="text-sm" style="white-space:pre-wrap">${r.descripcion || ''}</div>
+            <div class="text-xs text-muted" style="margin:2px 0 8px">${t.label} · ${r.fecha} · por ${escH(r.creadoPor)}</div>
+            <div class="text-sm" style="white-space:pre-wrap">${escH(r.descripcion || '')}</div>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;align-items:end">
             ${r.archivoUrl ? `<a href="${r.archivoUrl}" target="_blank" class="btn btn-ghost btn-sm">📎 Ver adjunto</a>` : ''}
@@ -11977,11 +12064,11 @@ function renderRetroCentral() {
       const emp = SC.empleados.find(e => e.id === r.empId);
       const t = TIPOS_RETRO[r.tipo] || { label:r.tipo, icon:'📄' };
       return `<tr>
-        <td style="font-weight:600">${emp?.name || '—'}</td>
+        <td style="font-weight:600">${escH(emp?.name || '—')}</td>
         <td>${t.icon} ${t.label}</td>
-        <td class="text-sm">${r.titulo || '—'}</td>
+        <td class="text-sm">${escH(r.titulo || '—')}</td>
         <td class="text-sm text-muted">${r.fecha}</td>
-        <td class="text-sm text-muted">${r.creadoPor}</td>
+        <td class="text-sm text-muted">${escH(r.creadoPor)}</td>
         <td>${r.requiereFirma ? (r.firmado ? '<span class="badge badge-green">✅</span>' : '<span class="badge badge-yellow">✍️</span>') : '—'}</td>
         <td style="display:flex;gap:4px">
           ${r.archivoUrl ? `<a href="${r.archivoUrl}" target="_blank" class="btn btn-ghost btn-sm">📎</a>` : ''}
@@ -12012,7 +12099,7 @@ function openRetroModalCentral() {
     const visibles = SC.empleados.filter(e => empVisibleParaUsuario(e.id) && e.status === 'activo')
       .sort((a,b) => a.name.localeCompare(b.name));
     sel.innerHTML = '<option value="">— Selecciona un empleado —</option>' +
-      visibles.map(e => `<option value="${e.id}">${e.name}</option>`).join('');
+      visibles.map(e => `<option value="${e.id}">${escH(e.name)}</option>`).join('');
   }
   document.getElementById('retro-emp-central-group').style.display = '';
   SC._retroEmpId = null;
