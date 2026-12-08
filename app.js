@@ -464,6 +464,10 @@ async function sbFetch(table, method='GET', body=null, filters='', extraHeaders=
       // Los errores de escritura se muestran al usuario — nada debe fallar en silencio
       if (method !== 'GET' && typeof showNotif === 'function') {
         const sinPermiso = res.status === 403 || /42501|row-level security|permission denied/i.test(err);
+        // Reglas propias de la base (raise exception → código P0001): su mensaje ya está en español
+        let regla = null;
+        try { const j = JSON.parse(err); if (j && j.code === 'P0001' && j.message) regla = j.message; } catch (e) {}
+        if (regla) { showNotif('⛔ ' + regla, 'error'); return null; }
         showNotif(sinPermiso
           ? '⛔ No tienes permiso para guardar esto. No se guardó.'
           : '⚠️ No se pudo guardar en la base de datos (' + res.status + '). No se guardó; intenta de nuevo.', 'error');
@@ -1222,6 +1226,20 @@ function scMisAreasTxt() {
   return scMisAreas().map(id => SC.areas.find(a => String(a.id) === id)?.name || `Área ${id}`).join(' · ');
 }
 window.scMisAreas = scMisAreas; window.scEsMiArea = scEsMiArea; window.scMisAreasTxt = scMisAreasTxt;
+
+// Las solicitudes y registros (permisos, incapacidades, vacaciones, disciplinarios,
+// préstamos, novedades, retroalimentaciones, capacitaciones…) son solo para
+// colaboradores ACTIVOS. Supabase también lo exige (supabase_solo_activos.sql).
+function scEmpActivo(e) { return !!e && (e.status || 'activo') === 'activo'; }
+function scExigirActivo(empId) {
+  const e = SC.empleados.find(x => x.id === empId) || (SC.directorio || []).find(x => x.id === empId);
+  if (e && !scEmpActivo(e)) {
+    showNotif(`⛔ ${e.name} no está activo (${e.status}). Solo se registran solicitudes de colaboradores activos.`, 'error');
+    return false;
+  }
+  return true;
+}
+window.scEmpActivo = scEmpActivo; window.scExigirActivo = scExigirActivo;
 
 function empVisibleParaUsuario(empId) {
   if (SC.user?.role !== 'lider_area') return true;
@@ -2585,6 +2603,7 @@ function openVacacionesModal(empId) {
 function saveVacaciones() {
   const ctx = SC.currentDocContext;
   if (!ctx) return;
+  if (!scExigirActivo(ctx.empId)) return;
   const inicio = document.getElementById('vac-inicio').value;
   const fin = document.getElementById('vac-fin').value;
   if (!inicio || !fin) { showNotif('Ingresa inicio y fin del período', 'error'); return; }
@@ -4192,7 +4211,8 @@ function openAdminPermisoModal() {
   aplicarVisibilidadCamposRH();
   const sel = document.getElementById('perm-emp');
   sel.innerHTML = '';
-  SC.empleados.filter(e => empVisibleParaUsuario(e.id))
+  SC.empleados.filter(e => empVisibleParaUsuario(e.id) && scEmpActivo(e))   // solo colaboradores activos
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
     .forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${escH(e.name)}</option>`));
   document.getElementById('perm-emp-group').style.display = '';
   document.getElementById('perm-inicio').value = '';
@@ -4208,6 +4228,7 @@ function openAdminPermisoModal() {
 function savePermiso() {
   const empId = SC.currentDocContext?.empId || document.getElementById('perm-emp').value || (SC.user?.empId);
   if (!empId) { showNotif('Empleado requerido', 'error'); return; }
+  if (!scExigirActivo(empId)) return;
   const tipo = document.getElementById('perm-tipo').value;
   const esPorHoras = tipo === 'horas';
 
@@ -4425,7 +4446,8 @@ function actualizarIncap(id, status) {
 function openAdminIncapModal() {
   const sel = document.getElementById('incap-emp');
   sel.innerHTML = '';
-  SC.empleados.filter(e => empVisibleParaUsuario(e.id))
+  SC.empleados.filter(e => empVisibleParaUsuario(e.id) && scEmpActivo(e))   // solo colaboradores activos
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
     .forEach(e => sel.insertAdjacentHTML('beforeend', `<option value="${e.id}">${escH(e.name)}</option>`));
   document.getElementById('incap-emp-group').style.display = '';
   SC.pendingFiles = {};
@@ -4437,6 +4459,7 @@ function openAdminIncapModal() {
 function saveIncapacidad() {
   const empId = SC.currentDocContext?.empId || document.getElementById('incap-emp').value || SC.user?.empId;
   if (!empId) { showNotif('Empleado requerido','error'); return; }
+  if (!scExigirActivo(empId)) return;
   const tipoIncap = document.getElementById('incap-tipo')?.value || 'enfermedad_general';
   const esAT = tipoIncap === 'accidente_trabajo' || tipoIncap === 'enfermedad_laboral';
   const diag    = document.getElementById('incap-diag').value.trim();
@@ -5740,6 +5763,7 @@ function saveDiscipinario() {
   const fecha = document.getElementById('disc-fecha').value;
   const desc  = document.getElementById('disc-desc').value.trim();
   if (!empId||!desc||!fecha) { showNotif('Completa los campos obligatorios','error'); return; }
+  if (!scExigirActivo(empId)) return;
 
   const esLider    = SC.user?.role === 'lider_area';
   // Cualquier líder puede solicitar proceso a CUALQUIER empleado,
@@ -7382,6 +7406,7 @@ function saveDescuento() {
   const desc  = document.getElementById('desc-descripcion').value.trim();
   const fecha = document.getElementById('desc-fecha').value;
   if (!empId||!monto||!desc||!fecha) { showNotif('Completa todos los campos','error'); return; }
+  if (!scExigirActivo(empId)) return;
 
   const esPrestamo = ['prestamo','libranza','adelanto','anticipo'].includes(tipo);
   const esEmpleadoSol = SC.user?.role === 'empleado';
@@ -8053,6 +8078,7 @@ function saveNovedadArea() {
   const horas = parseFloat(document.getElementById('nav-horas').value)||null;
   const desc  = document.getElementById('nav-descripcion').value.trim();
   if (!empId||!fecha||!tipo) { showNotif('Completa los campos requeridos','error'); return; }
+  if (!scExigirActivo(empId)) return;
   SC.novedadesArea.push({
     id: 'na'+Date.now(),
     empId, fecha, tipo, horas, descripcion: desc,
@@ -9448,6 +9474,7 @@ function saveNovedad() {
 
   const novEmpresa = document.getElementById('nov-empresa')?.value || emp?.empresaId || '';
   if (!empId || !tipo || !periodo || !novEmpresa) { showNotif('Completa empleado, empresa, tipo y período', 'error'); return; }
+  if (!scExigirActivo(empId)) return;
 
   // Si tiene factor (horas extra), calcular valor automáticamente
   const tipoInfo  = TIPOS_NOVEDAD[tipo];
@@ -12046,6 +12073,7 @@ function guardarRetro() {
   }
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) { showNotif('Empleado no encontrado', 'error'); return; }
+  if (!scExigirActivo(empId)) return;
   const tipo = document.getElementById('retro-tipo').value;
   const titulo = document.getElementById('retro-titulo').value.trim();
   const desc = document.getElementById('retro-desc').value.trim();

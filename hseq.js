@@ -1500,6 +1500,9 @@ async function guardarAsignacionCap() {
   const ids   = [...document.querySelectorAll('#asig-lista .asig-chk')]
                   .filter(c => c.checked && !c.disabled).map(c => c.value);
   if (!ids.length) { showNotif('Selecciona al menos un colaborador', 'error'); return; }
+  // Solo colaboradores activos
+  const inactivos = ids.filter(id => { const e = SC.empleados.find(x => x.id === id); return e && (e.status || 'activo') !== 'activo'; });
+  if (inactivos.length) { showNotif('⛔ Solo se asignan capacitaciones a colaboradores activos', 'error'); return; }
 
   const nuevas = ids.map(empId => ({
     id: 'asg' + Date.now() + Math.random().toString(36).slice(2,6),
@@ -1543,6 +1546,7 @@ async function guardarAsignacionCapEmp() {
   const empId = SC._asigEmpId;
   const capId = document.getElementById('asigemp-cap').value;
   if (!capId) { showNotif('Selecciona una capacitación', 'error'); return; }
+  if (typeof scExigirActivo === 'function' && !scExigirActivo(empId)) return;
   const a = {
     id: 'asg' + Date.now(), capId, empId, estado:'pendiente',
     fechaAsignacion: hseqHoy(), fechaCompletado:'', calificacion:null,
