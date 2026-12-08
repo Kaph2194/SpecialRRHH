@@ -65,7 +65,9 @@ function buzDestinatarioReal(m) {
   if (!u) return false;
   if (m.destino === 'rrhh')     return ['analista_rrhh','lider_rrhh'].includes(u.role);
   if (m.destino === 'gerencia') return ['gerencia','ceo','juridico'].includes(u.role);
-  if (m.destino === 'area')     return u.role === 'lider_area' && String(u.areaId) === String(m.destinoAreaId);
+  // Un líder puede tener varias áreas
+  if (m.destino === 'area')     return u.role === 'lider_area' && (typeof scEsMiArea === 'function'
+    ? scEsMiArea(m.destinoAreaId) : String(u.areaId) === String(m.destinoAreaId));
   if (m.destino === 'copasst' || m.destino === 'cocolab') {
     return typeof esMiembroComite === 'function' ? esMiembroComite(m.destino) : false;
   }
@@ -119,8 +121,12 @@ function dbToBuzon(r) {
     respuestas: Array.isArray(resp) ? resp : [],
   };
 }
-async function sbSaveBuzon(m) {
-  await sbFetch('buzon_mensajes','POST',{
+async function sbSaveBuzon(m, nuevo = false) {
+  // Devuelve null si Supabase no lo guardó (sbFetch ya avisa al usuario).
+  // Un mensaje nuevo se INSERTA sin pedir la fila de vuelta: el remitente de un
+  // mensaje anónimo no puede leerlo después (así se garantiza el anonimato).
+  const prefer = nuevo ? 'return=minimal' : 'resolution=merge-duplicates,return=minimal';
+  return await sbFetch('buzon_mensajes','POST',{
     id:m.id, emp_id:m.empId || null, remitente:m.remitente || '', anonimo:!!m.anonimo,
     destino:m.destino, destino_area_id:m.destinoAreaId || null,
     categoria:m.categoria, asunto:m.asunto, mensaje:m.mensaje || '',
@@ -129,7 +135,7 @@ async function sbSaveBuzon(m) {
     cerrado_por:m.cerradoPor || '', fecha_cierre:m.fechaCierre || '',
     archivo_url:m.archivoUrl || null, archivo_nombre:m.archivoNombre || '',
     respuestas:m.respuestas || [],
-  },'',{'Prefer':'resolution=merge-duplicates,return=minimal'});
+  },'',{'Prefer': prefer});
 }
 
 async function cargarBuzonDesdeSupabase() {
@@ -313,8 +319,9 @@ async function enviarMensajeBuzon() {
     archivoUrl:null, archivoNombre:'', respuestas: [],
   };
 
+  const ok = await sbSaveBuzon(m, true);
+  if (ok === null) return;   // no se envió: el aviso ya salió y el formulario conserva el texto
   SC.buzon.unshift(m);
-  await sbSaveBuzon(m);
   registrarAuditoria('enviar','buzon_mensaje', m.id, `${m.categoria} → ${m.destino}`);
   showNotif(anonimo
     ? '✉️ Mensaje anónimo enviado — no quedará en tu historial'
