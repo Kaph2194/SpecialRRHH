@@ -5,6 +5,30 @@ function escH(v) {
 }
 window.escH = escH;
 
+// ─── Sin contraseñas en el navegador ──────────────────────────
+// El acceso es con Supabase Auth. Las listas antiguas de usuarios que se
+// guardaban en localStorage (sc_users, sc_emp_users, sc_admin_users)
+// llevaban la contraseña (a veces la cédula): se quita al guardar y se
+// limpian las que ya estaban guardadas.
+const SC_LLAVES_USUARIOS = ['sc_users', 'sc_emp_users', 'sc_admin_users'];
+function scQuitarClaves(json) {
+  try {
+    const d = JSON.parse(json);
+    const limpiar = u => { if (u && typeof u === 'object') { delete u.pass; delete u.password; } return u; };
+    return JSON.stringify(Array.isArray(d) ? d.map(limpiar) : limpiar(d));
+  } catch (e) { return json; }
+}
+(function () {
+  try {
+    const setOriginal = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      return setOriginal.call(this, k, SC_LLAVES_USUARIOS.includes(k) ? scQuitarClaves(String(v)) : v);
+    };
+    SC_LLAVES_USUARIOS.forEach(k => { const v = localStorage.getItem(k); if (v) localStorage.setItem(k, v); });
+    localStorage.removeItem('sc_passwords');
+  } catch (e) { /* almacenamiento no disponible */ }
+})();
+
 function openVacDetailAdmin(empId) {
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) return;
@@ -439,7 +463,10 @@ async function sbFetch(table, method='GET', body=null, filters='', extraHeaders=
       console.warn('Supabase error:', res.status, err);
       // Los errores de escritura se muestran al usuario — nada debe fallar en silencio
       if (method !== 'GET' && typeof showNotif === 'function') {
-        showNotif('⚠️ No se pudo guardar en la base de datos (' + res.status + '). Detalle en consola (F12).', 'error');
+        const sinPermiso = res.status === 403 || /42501|row-level security|permission denied/i.test(err);
+        showNotif(sinPermiso
+          ? '⛔ No tienes permiso para guardar esto. No se guardó.'
+          : '⚠️ No se pudo guardar en la base de datos (' + res.status + '). No se guardó; intenta de nuevo.', 'error');
       }
       return null;
     }
@@ -447,6 +474,10 @@ async function sbFetch(table, method='GET', body=null, filters='', extraHeaders=
     return text ? JSON.parse(text) : [];
   } catch(e) {
     console.warn('Supabase fetch error:', e.message);
+    // Sin conexión: también avisar en las escrituras
+    if (method !== 'GET' && typeof showNotif === 'function') {
+      showNotif('⚠️ Sin conexión con la base de datos. No se guardó; revisa tu internet e intenta de nuevo.', 'error');
+    }
     return null;
   }
 }
@@ -1377,7 +1408,8 @@ function showView(viewId) {
     const vistasHSEQ = ['portal','portal-retirado','bodega','hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones'];
     if (esSoloLiderHSEQ()) permitidas = vistasHSEQ;
     else if (esLiderHSEQ()) permitidas = [...new Set([...permitidas, ...vistasHSEQ])];
-    if (!permitidas.includes(viewId)) viewId = 'empleados';
+    // Vista no permitida: a la primera de su menú (el líder solo de HSEQ no tiene "Empleados")
+    if (!permitidas.includes(viewId)) viewId = permitidas.includes('empleados') ? 'empleados' : permitidas[0];
   }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   const el = document.getElementById(`view-${viewId}`);
@@ -5630,19 +5662,24 @@ function openAddDisciplinarioModal() {
     badge.style.background = esLider ? 'rgba(239,68,68,.15)' : 'rgba(245,158,11,.15)';
     badge.style.color      = esLider ? 'var(--red)' : 'var(--amber)';
   }
-  const sel = document.getElementById('disc-emp');
-  if (sel) {
+  const llenarLista = () => {
+    const sel = document.getElementById('disc-emp');
+    if (!sel) return;
+    const previo = sel.value;
     sel.innerHTML = '';
-    // Solo empleados ACTIVOS en el listado
-    const empActivos = SC.empleados.filter(e => (e.status||'activo') === 'activo')
-      .sort((a,b) => a.name.localeCompare(b.name,'es'));
-    empActivos.forEach(e => {
-      const area = SC.areas.find(a => a.id === e.areaId);
+    // Solo empleados ACTIVOS en el listado (el líder ve también los de otras áreas
+    // por el directorio: nombre, área y cargo)
+    discEmpleadosSeleccionables().forEach(e => {
+      const area = SC.areas.find(a => String(a.id) === String(e.areaId));
       const esOtraArea = esLider && scMisAreas().length && !scEsMiArea(e.areaId);
       const label = e.name + (area ? ' · ' + area.name : '') + (esOtraArea ? ' · (otra área)' : '');
-      sel.insertAdjacentHTML('beforeend', `<option value="${e.id}" ${esOtraArea?'style="color:var(--amber)"':''}>${label}</option>`);
+      sel.insertAdjacentHTML('beforeend', `<option value="${escH(e.id)}" ${esOtraArea?'style="color:var(--amber)"':''}>${escH(label)}</option>`);
     });
-  }
+    if (previo) sel.value = previo;
+    checkDiscEmpArea();
+  };
+  llenarLista();
+  if (esLider && !SC.directorio) cargarDirectorioEmpleados().then(llenarLista);
 
   document.getElementById('disc-tipo').value = 'llamado_atencion';
   document.getElementById('disc-fecha').value = new Date().toISOString().split('T')[0];
@@ -5672,6 +5709,25 @@ function openAddDisciplinarioModal() {
   openModal('modal-add-disc');
 }
 
+// Directorio mínimo de colaboradores activos (nombre, área, cargo) para que el
+// líder pueda solicitar un proceso sobre alguien de otra área
+// (supabase_auditoria_pendientes.sql → directorio_empleados)
+async function cargarDirectorioEmpleados() {
+  const r = await sbFetch('rpc/directorio_empleados', 'POST', {});
+  SC.directorio = Array.isArray(r) ? r.map(x => ({ id: x.id, name: x.name, areaId: x.area_id, cargo: x.cargo, status: 'activo' })) : [];
+  return SC.directorio;
+}
+function discEmpleadosSeleccionables() {
+  const mapa = new Map();
+  SC.empleados.filter(e => (e.status || 'activo') === 'activo').forEach(e => mapa.set(e.id, e));
+  (SC.directorio || []).forEach(e => { if (!mapa.has(e.id)) mapa.set(e.id, e); });
+  return [...mapa.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+function discBuscarEmpleado(id) {
+  return SC.empleados.find(e => e.id === id) || (SC.directorio || []).find(e => e.id === id) || null;
+}
+window.cargarDirectorioEmpleados = cargarDirectorioEmpleados;
+
 function toggleDiscTipo() {
   const tipo = document.getElementById('disc-tipo').value;
   const diasGrp = document.getElementById('disc-dias-group');
@@ -5693,15 +5749,17 @@ function saveDiscipinario() {
     return;
   }
   const hoy        = new Date().toISOString().split('T')[0];
-  const emp2       = SC.empleados.find(e => e.id === empId);
+  const emp2       = discBuscarEmpleado(empId);
   const areaEmp    = emp2?.areaId;
   // Área desde la que solicita: la del empleado si es una de las mías; si no, mi área principal
   const areaLider  = scEsMiArea(areaEmp) ? areaEmp : SC.user?.areaId;
 
-  // Si el empleado es de otra área, verificar si hay lider de esa área para notificar
-  const esOtraArea  = esLider && areaEmp && !scEsMiArea(areaEmp);
-  const liderOtraArea= esOtraArea
-    ? USERS.find(u => u.role==='lider_area' && (u.areas || [u.areaId]).map(String).includes(String(areaEmp)))
+  // Empleado de otra área: el visto bueno lo da quien lidere ESA área (titular o
+  // encargado). Se guarda el área, no una persona, para que lo vea quien esté a cargo.
+  const esOtraArea  = esLider && areaEmp != null && areaEmp !== '' && !scEsMiArea(areaEmp);
+  const areaOtra    = esOtraArea ? SC.areas.find(a => String(a.id) === String(areaEmp)) : null;
+  const liderOtraArea = esOtraArea
+    ? { id: String(areaEmp), name: 'Líder de ' + (areaOtra?.name || ('área ' + areaEmp)) }
     : null;
 
   const disc = {
@@ -5761,7 +5819,15 @@ function saveDiscipinario() {
 
   if (esLider) {
     if (esOtraArea && liderOtraArea) {
-      showNotif(`📋 Solicitud enviada a RRHH · ⚠️ El empleado es del área de ${liderOtraArea.name} — se le notificará para dar su primera respuesta antes de que RRHH proceda`);
+      // Aviso al líder (o encargado) del área del colaborador
+      if (typeof crearNotificacion === 'function') {
+        crearNotificacion({ rol: 'area-' + areaEmp }, {
+          titulo: '⚖️ Visto bueno pendiente: proceso disciplinario',
+          mensaje: `${SC.user?.name || 'Un líder'} solicitó abrir un proceso a ${emp2?.name || 'un colaborador'} de tu área. Da tu primera respuesta antes de que RRHH proceda.`,
+          tipo: 'alerta', refTabla: 'disciplinarios', refId: disc.id, vista: 'disciplinarios',
+        });
+      }
+      showNotif(`📋 Solicitud enviada a RRHH · ⚠️ El empleado es de ${areaOtra?.name || 'otra área'} — su líder dará la primera respuesta antes de que RRHH proceda`);
     } else {
       showNotif('📋 Solicitud enviada a RRHH ✅ · No se ha notificado al empleado');
     }
@@ -8558,7 +8624,7 @@ function checkDiscEmpArea() {
   const empId  = document.getElementById('disc-emp')?.value;
   const warn   = document.getElementById('disc-emp-area-warn');
   if (!warn || !empId || SC.user?.role !== 'lider_area') return;
-  const emp    = SC.empleados.find(e => e.id === empId);
+  const emp    = discBuscarEmpleado(empId);
   const esOtra = emp && scMisAreas().length && !scEsMiArea(emp.areaId);
   warn.style.display = esOtra ? '' : 'none';
   // Actualizar texto con nombre del área
@@ -8597,8 +8663,10 @@ window.handleDiscPruebas = handleDiscPruebas;
 function panelVistoBuenoPendiente(disc) {
   if (!disc.requiereVistoBuenoLider || disc.vistoBuenolider !== null) return '';
   // Solo si yo soy el lider de la otra área
+  // Quien lidere el área del colaborador (titular o encargado). Compatibilidad: solicitudes
+  // antiguas guardaban el id del usuario.
   const soyLiderOtraArea = SC.user?.role === 'lider_area'
-    && disc.liderOtraAreaId === SC.user?.id;
+    && (scEsMiArea(disc.liderOtraAreaId) || disc.liderOtraAreaId === SC.user?.id);
   if (!soyLiderOtraArea) return '';
   return `
     <div class="glass-card p-4 mt-3" style="border-left:4px solid var(--amber)">

@@ -254,7 +254,8 @@ Deno.serve(async (req) => {
       const { error } = await admin.auth.admin.updateUserById(cuenta.id, {
         password: nueva,
         email_confirm: true,
-        user_metadata: { ...(cuenta.user_metadata ?? {}), ...meta },
+        // sin tocar el rol que ya tenga la cuenta
+        user_metadata: { ...(cuenta.user_metadata ?? {}), emp_id: meta.emp_id, cedula: meta.cedula, nombre: meta.nombre },
       });
       if (error) return json({ error: error.message }, 400, origen);
     } else {
@@ -265,11 +266,21 @@ Deno.serve(async (req) => {
       cuenta = data.user; creada = true;
     }
 
-    // Perfil al día y clave marcada como temporal
-    await admin.from('perfiles').upsert({
-      user_id: cuenta!.id, rol: 'empleado', emp_id: emp.id, cedula: ced,
-      nombre: emp.name, activo: true, debe_cambiar_password: true,
-    }, { onConflict: 'user_id' });
+    // Perfil al día y clave marcada como temporal. Si ya existe NO se toca
+    // el rol: restablecer la clave de un líder o de RRHH no debe quitarle
+    // su rol (ni sus áreas de líder).
+    const { data: perfilExistente } = await admin.from('perfiles')
+      .select('user_id').eq('user_id', cuenta!.id).maybeSingle();
+    if (perfilExistente) {
+      await admin.from('perfiles').update({
+        emp_id: emp.id, cedula: ced, activo: true, debe_cambiar_password: true,
+      }).eq('user_id', cuenta!.id);
+    } else {
+      await admin.from('perfiles').insert({
+        user_id: cuenta!.id, rol: 'empleado', emp_id: emp.id, cedula: ced,
+        nombre: emp.name, activo: true, debe_cambiar_password: true,
+      });
+    }
 
     // Cerrar la solicitud que lo haya originado
     await admin.from('solicitudes_password')
