@@ -82,6 +82,18 @@ async function buscarEmpleado(txt: string) {
   return cands.find(e => e.status === 'activo') ?? cands[0] ?? null;
 }
 
+// Para RRHH/superadmin: la app manda el id interno de la ficha (e…).
+// Se busca primero por ese id; si no aparece, por cédula o correo.
+async function empleadoDeAdmin(body: Record<string, unknown>) {
+  const id = String(body.emp_id ?? '').trim();
+  if (id) {
+    const { data } = await admin.from('empleados')
+      .select('id,name,cedula,email,status').eq('id', id).maybeSingle();
+    if (data) return data;
+  }
+  return await buscarEmpleado(String(body.usuario ?? body.emp_id ?? ''));
+}
+
 // Correos con los que podría existir la cuenta de ese empleado
 function correosDe(emp: { email?: string; cedula?: string }): string[] {
   const lista: string[] = [];
@@ -203,7 +215,7 @@ Deno.serve(async (req) => {
   // ESTADO · diagnóstico de la cuenta de un empleado
   // ───────────────────────────────────────────────────────────
   if (accion === 'estado') {
-    const emp = await buscarEmpleado(String(body.usuario ?? body.emp_id ?? ''));
+    const emp = await empleadoDeAdmin(body);
     if (!emp) return json({ error: 'No se encontró la ficha del colaborador' }, 404, origen);
     const correos = correosDe(emp);
     const cuenta  = await buscarCuenta(correos);
@@ -234,7 +246,7 @@ Deno.serve(async (req) => {
   // fuera de la migración).
   // ───────────────────────────────────────────────────────────
   if (accion === 'restablecer') {
-    const emp = await buscarEmpleado(String(body.usuario ?? body.emp_id ?? ''));
+    const emp = await empleadoDeAdmin(body);
     if (!emp) return json({ error: 'No se encontró la ficha del colaborador' }, 404, origen);
 
     // El admin puede fijar la clave; si no, se genera una
