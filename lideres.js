@@ -105,6 +105,7 @@ async function lrGuardarCorreo(userId) {
   [LR.lideres, typeof CM !== 'undefined' ? CM.lideres : []].forEach(lista => { const l = lista.find(x => x.user_id === uid); if (l) { l.email = correo; l.correo_corporativo = true; } });
   showNotif('📧 Correo corporativo guardado');
   lrCerrar(); lrRefrescarPendientes();
+  if (SC.currentView === 'lideres-area' && typeof renderLideresArea === 'function') renderLideresArea();
 }
 window.lrGuardarCorreo = lrGuardarCorreo;
 
