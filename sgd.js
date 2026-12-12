@@ -377,6 +377,7 @@ async function sgdCorreos(el) {
     <div class="glass-card p-4 mb-3" style="font-size:13px;line-height:1.6">
       <b>¿Qué se envía?</b><br>
       • Cada paso del flujo documental avisa de inmediato a quien le toca: al revisor, a Gerencia, a HSEQ, y a todos los líderes cuando se publica.<br>
+      • Los avisos de <b>compromisos del Comité de Líderes</b>, la <b>autoevaluación mensual del PESV</b> y las <b>alertas de KPI</b> también llegan por correo al responsable, al líder del área y a Gerencia.<br>
       • Cada 15 minutos sale un <b>resumen</b> con los cambios de <b>PESV, HSEQ y la documentación</b> al correo corporativo de cada líder${e.cambios_sin_avisar ? ` (hay <b>${e.cambios_sin_avisar}</b> cambio(s) esperando el próximo resumen)` : ''}.
       ${e.ultimo_error ? `<div style="margin-top:8px;background:#fef2f2;color:#b91c1c;padding:8px;border-radius:6px">Último error: ${sgdE(e.ultimo_error)}</div>` : ''}
       <div class="flex gap-2 mt-3" style="flex-wrap:wrap">
