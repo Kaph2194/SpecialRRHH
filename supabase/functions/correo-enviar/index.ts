@@ -7,7 +7,7 @@
 //
 // La llaman:
 //   · el envío programado (pg_cron cada 15 min) con la cabecera
-//     x-cron-key = CORREO_CRON_KEY
+//     x-cron-key = secreto 'correo_cron_key' del Vault
 //   · la app, justo después de un paso del flujo, con la sesión del
 //     usuario (solo vacía la cola; no permite escribir correos)
 //
@@ -15,7 +15,7 @@
 //   GMAIL_USER          cuenta que envía, p. ej. notificaciones@specialcar.com.co
 //   GMAIL_APP_PASSWORD  contraseña de aplicación de esa cuenta (16 letras)
 //   CORREO_REMITENTE    nombre visible (opcional, "Intranet Special Car")
-//   CORREO_CRON_KEY     clave compartida con el envío programado
+//   (la clave del envío programado vive en el Vault: correo_cron_key)
 //
 // Desplegar: supabase functions deploy correo-enviar --no-verify-jwt
 // ═══════════════════════════════════════════════════════════════
@@ -50,7 +50,12 @@ const admin = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false 
 
 async function autorizado(req: Request): Promise<boolean> {
   const clave = req.headers.get('x-cron-key') ?? '';
-  if (CRON_KEY && clave && clave === CRON_KEY) return true;
+  if (clave) {
+    if (CRON_KEY && clave === CRON_KEY) return true;
+    // Clave del envío programado guardada en el Vault (correo_cron_key)
+    const { data } = await admin.rpc('fn_correo_clave_ok', { p_clave: clave });
+    if (data === true) return true;
+  }
   const auth = req.headers.get('Authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   if (!token) return false;
