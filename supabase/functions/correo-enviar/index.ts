@@ -26,7 +26,8 @@ import nodemailer from 'npm:nodemailer@6.9.16';
 const SB_URL      = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ANON_KEY    = Deno.env.get('SUPABASE_ANON_KEY')!;
-const GMAIL_USER  = (Deno.env.get('GMAIL_USER') ?? '').trim();
+// Mientras se crea una cuenta propia de avisos, envía desde la del director de transporte
+const GMAIL_USER  = (Deno.env.get('GMAIL_USER') || 'directortransporte@specialcar.com.co').trim();
 const GMAIL_PASS  = (Deno.env.get('GMAIL_APP_PASSWORD') ?? '').replace(/\s+/g, '');
 const REMITENTE   = Deno.env.get('CORREO_REMITENTE') ?? 'Intranet Special Car';
 const CRON_KEY    = Deno.env.get('CORREO_CRON_KEY') ?? '';
@@ -75,7 +76,7 @@ Deno.serve(async (req) => {
   if (!(await autorizado(req))) return json({ error: 'No autorizado' }, 401, origen);
 
   if (!GMAIL_USER || !GMAIL_PASS) {
-    return json({ ok: false, motivo: 'Falta configurar la cuenta de Google Workspace (GMAIL_USER y GMAIL_APP_PASSWORD)' }, 200, origen);
+    return json({ ok: false, motivo: 'Falta la contraseña de aplicación de ' + GMAIL_USER + ' (secreto GMAIL_APP_PASSWORD en Supabase)' }, 200, origen);
   }
 
   const { data: lote, error } = await admin.rpc('fn_correo_tomar', { p_n: 40 });
