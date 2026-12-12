@@ -181,6 +181,17 @@ async function abrirNotificacion(id) {
     if (n.ref_id && typeof gdVerDelegacion === 'function') setTimeout(() => gdVerDelegacion(n.ref_id), 700);
     return;
   }
+  // Gestión documental del SIG: abre la bandeja de pendientes o el documento
+  if ((n.ref_tabla === 'gd_versiones' || n.ref_tabla === 'gd_documentos') && typeof showView === 'function') {
+    showView('sgd');
+    if (typeof renderSGD === 'function') {
+      setTimeout(async () => {
+        await renderSGD(n.ref_tabla === 'gd_versiones' ? 'pendientes' : 'publicados');
+        if (n.ref_tabla === 'gd_documentos' && n.ref_id && typeof sgdVerDoc === 'function' && typeof sgdLeeTodo === 'function' && sgdLeeTodo()) sgdVerDoc(n.ref_id);
+      }, 300);
+    }
+    return;
+  }
   if ((n.ref_tabla === 'sig_kpis' || n.ref_tabla === 'sig_documentos') && typeof showView === 'function') {
     showView('biblioteca');
     if (n.ref_tabla === 'sig_kpis' && n.ref_id && typeof sigDetalleKPI === 'function') setTimeout(() => sigDetalleKPI(n.ref_id), 400);

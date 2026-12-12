@@ -1251,7 +1251,7 @@ function empVisibleParaUsuario(empId) {
 // Vistas permitidas para líder de área (lista blanca de navegación)
 const VISTAS_LIDER_AREA = ['empleados','empleado-detail','novedades-area','malla-area',
   'permisos-admin','incapacidades-admin','vacaciones-admin','disciplinarios',
-  'portal','portal-retirado','comite-copasst','comite-cocolab','buzon','biblioteca','delegaciones'];
+  'portal','portal-retirado','comite-copasst','comite-cocolab','buzon','biblioteca','delegaciones','sgd'];
 
 // ─── SIDEBAR ──────────────────────────────────────────────
 function buildSidebar() {
@@ -1268,6 +1268,8 @@ function buildSidebar() {
       // Integrantes elegidos de COPASST / COCOLAB: acceso de lectura al comité
       if (typeof agregarNavBuzon === 'function') agregarNavBuzon(nav);
       if (typeof agregarNavComites === 'function') agregarNavComites(nav);
+      // Documentos del SIG publicados para todo el personal
+      if (typeof agregarNavSGD === 'function') agregarNavSGD(nav);
     }
     return;
   }
@@ -1388,6 +1390,7 @@ const VIEW_TITLES = {
   dashboard: ['Dashboard Principal', 'Resumen General · Special Car'],
   pesv: ['PESV · Seguridad Vial', 'Plan Estratégico de Seguridad Vial · Resolución 40595 de 2022'],
   biblioteca: ['Procesos y KPI por área', 'Sistema de gestión: documentos e indicadores de cada área'],
+  sgd: ['Gestión documental SIG', 'Listado maestro · versiones · revisión, aprobación y publicación'],
   empleados: ['Empleados Actuales', 'Gestión del Personal'],
   'empleado-detail': ['Detalle de Empleado', 'Carpeta de vida y documentación'],
   candidatos: ['Gestión de Candidatos', 'Proceso de Selección'],
@@ -1423,7 +1426,7 @@ function showView(viewId) {
     let permitidas = [...VISTAS_LIDER_AREA];
     if (scEsMiArea('5'))  permitidas.push('nomina-formatos'); // solo líder Financiera
     // Líder HSEQ: su portal, la bodega y su propio módulo (HSEQ & SIG)
-    const vistasHSEQ = ['portal','portal-retirado','bodega','hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones'];
+    const vistasHSEQ = ['portal','portal-retirado','bodega','hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones','sgd'];
     if (esSoloLiderHSEQ()) permitidas = vistasHSEQ;
     else if (esLiderHSEQ()) permitidas = [...new Set([...permitidas, ...vistasHSEQ])];
     // Vista no permitida: a la primera de su menú (el líder solo de HSEQ no tiene "Empleados")
@@ -1472,6 +1475,13 @@ function showView(viewId) {
   else if (viewId === 'biblioteca') {
     if (typeof sigPuedeVer === 'function' && !sigPuedeVer()) { showNotif('No tienes acceso a esta sección', 'error'); return; }
     if (typeof renderBiblioteca === 'function') renderBiblioteca();
+  }
+  else if (viewId === 'sgd') {
+    if (SC.user?.role === 'empleado' || (typeof sgdLeeTodo === 'function' && !sgdLeeTodo())) {
+      document.getElementById('topbar-title').textContent = 'Documentos del SIG';
+      document.getElementById('topbar-sub').textContent = 'Políticas, procedimientos y formatos vigentes de la compañía';
+    }
+    if (typeof renderSGD === 'function') renderSGD();
   }
   else if (viewId === 'empleados') { renderEmpleados(); setupEmpActions(actions); }
   else if (viewId === 'candidatos') { renderCandidatos(); setupCandActions(actions); }
