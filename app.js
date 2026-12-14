@@ -654,6 +654,8 @@ function dbToVac(r) {
     id: r.id, empId: r.emp_id, inicio: r.inicio||'',
     fin: r.fin||'', dias: r.dias||0, obs: r.obs||'',
     estado: r.estado||'pendiente', fechaSolicitud: r.fecha_solicitud||'',
+    // Sin esto, al aprobar se volvía a guardar con período y días calendario vacíos
+    periodo: r.periodo||'', diasCalendario: r.dias_calendario||null,
   };
 }
 function dbToDisc(r) {
