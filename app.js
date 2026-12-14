@@ -2635,8 +2635,8 @@ function saveVacaciones() {
       return;
     }
   }
-  const dias = calcDiasHabilesVac(inicio, fin);
-  if (dias < 1) { showNotif('El período seleccionado no tiene días hábiles (solo domingos/festivos)', 'error'); return; }
+  const dias = calcDiasHabilesVac(inicio, fin, ctx.empId);
+  if (dias < 1) { showNotif('El período seleccionado no tiene días laborales del colaborador (solo descansos/festivos)', 'error'); return; }
   const diasCalendario = calcDias(inicio, fin);
   // No exceder los días disponibles
   const vInfo = calcVacInfo(SC.empleados.find(e => e.id === ctx.empId));
@@ -9109,8 +9109,10 @@ function calcDias(inicio, fin) {
 }
 
 // ─── DÍAS HÁBILES DE VACACIONES (Colombia) ───────────────────
-// Cuenta los días entre dos fechas EXCLUYENDO domingos y festivos.
-// El sábado SÍ cuenta como hábil (jornada estándar colombiana).
+// Cuenta solo los días que el colaborador trabaja según SU horario:
+//   1) el horario registrado (módulo Horarios), 2) la jornada de su ficha
+//   (Lunes a viernes / Lunes a sábado / Por turnos), 3) lunes a sábado.
+// Domingos y festivos nunca cuentan.
 const FESTIVOS_CO = {
   // 2025 y 2026 verificados con calendario oficial; 2027 calculado (Ley Emiliani)
   2025: ['01-01','01-06','03-24','04-17','04-18','05-01','06-02','06-23','06-30','07-20','08-07','08-18','10-13','11-03','11-17','12-08','12-25'],
@@ -9123,20 +9125,36 @@ function esFestivoCO(fecha) {
   return (FESTIVOS_CO[y] || []).includes(mmdd);
 }
 // Días hábiles de vacaciones entre inicio y fin (inclusive)
-function calcDiasHabilesVac(inicio, fin) {
+const VAC_DOW = { D:0, L:1, M:2, X:3, J:4, V:5, S:6 };
+// Días de la semana (0=domingo … 6=sábado) que labora el colaborador y de dónde sale
+function diasLaboralesVac(empId) {
+  const h = empId && SC.horarios ? SC.horarios[empId] : null;
+  if (h && Array.isArray(h.diasLaborales) && h.diasLaborales.length) {
+    const dias = h.diasLaborales.map(x => VAC_DOW[x]).filter(x => x !== undefined && x !== 0);
+    if (dias.length) return { dias, fuente: 'horario registrado' };
+  }
+  const emp = empId ? SC.empleados.find(e => e.id === empId) : null;
+  const j = String(emp?.jornada || '').toLowerCase();
+  if (j.includes('viernes')) return { dias: [1,2,3,4,5], fuente: 'jornada lunes a viernes' };
+  if (j.includes('sábado') || j.includes('sabado')) return { dias: [1,2,3,4,5,6], fuente: 'jornada lunes a sábado' };
+  if (j.includes('turno')) return { dias: [1,2,3,4,5,6], fuente: 'jornada por turnos' };
+  return { dias: [1,2,3,4,5,6], fuente: 'sin horario registrado (lunes a sábado)' };
+}
+function calcDiasHabilesVac(inicio, fin, empId) {
   if (!inicio || !fin) return 0;
   const d = new Date(inicio + 'T00:00:00');
   const hasta = new Date(fin + 'T00:00:00');
   if (hasta < d) return 0;
+  const lab = diasLaboralesVac(empId).dias;
   let habiles = 0;
   while (d <= hasta) {
-    const dow = d.getDay();              // 0 = domingo
-    if (dow !== 0 && !esFestivoCO(d)) habiles++;
+    if (lab.includes(d.getDay()) && !esFestivoCO(d)) habiles++;
     d.setDate(d.getDate() + 1);
   }
   return habiles;
 }
 window.calcDiasHabilesVac = calcDiasHabilesVac;
+window.diasLaboralesVac = diasLaboralesVac;
 window.esFestivoCO = esFestivoCO;
 
 function deepClone(obj) { return JSON.parse(JSON.stringify(obj)); }

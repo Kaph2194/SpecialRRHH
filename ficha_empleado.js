@@ -26,6 +26,8 @@ const FE_CAMPOS = [
   { g: 'Laboral',          k: 'fechaIngreso',    t: 'Fecha de ingreso' },
   { g: 'Laboral',          k: 'salario',         t: 'Salario' },
   { g: 'Laboral',          k: 'jefeInmediato',   t: 'Jefe inmediato' },
+  { g: 'Laboral',          k: 'jornada',         t: 'Jornada' },
+  { g: 'Laboral',          k: 'horario',         t: 'Horario' },
   { g: 'Seguridad social', k: 'eps',             t: 'EPS' },
   { g: 'Seguridad social', k: 'afp',             t: 'Pensión (AFP)' },
   { g: 'Seguridad social', k: 'arl',             t: 'ARL' },
@@ -112,14 +114,17 @@ function fichaRenderCompletitud(emp) {
           ${feFila('Personas a cargo', emp.personasACargo)}
         </div>
         <div>
-          ${feFila('Jefe inmediato', emp.jefeInmediato)}
-          ${feFila('Jornada', emp.jornada)}
+          ${feFila('Jefe inmediato', emp.jefeInmediato ? emp.jefeInmediato + feCargoDe(emp.jefeInmediato) : (/^ceo$/i.test((emp.cargo||'').trim()) ? 'No aplica (CEO)' : ''))}
+          ${feFila('Jornada', [emp.jornada, feHorarioTxt(emp.horario)].filter(Boolean).join(' · '))}
+          ${feFila('Días que cuentan en vacaciones', typeof diasLaboralesVac === 'function' ? feDiasTxt(diasLaboralesVac(emp.id)) : '')}
           ${feFila('Contacto de emergencia', [emp.contactoEmergenciaNombre, emp.contactoEmergenciaParentesco ? '(' + emp.contactoEmergenciaParentesco + ')' : ''].filter(Boolean).join(' '))}
           ${feFila('Teléfono de emergencia', emp.contactoEmergenciaTel)}
         </div>
       </div>
-    </div>`;
+    </div>
+    <div id="fe-nomina"></div>`;
   fichaRevisarCuenta(emp);
+  fichaRenderNomina(emp);
 }
 // ¿Tiene cuenta de acceso? Los colaboradores cargados directo en la base no la tienen.
 async function fichaRevisarCuenta(emp) {
@@ -139,6 +144,14 @@ async function fichaRevisarCuenta(emp) {
     if (btn.textContent.includes('Restablecer')) btn.textContent = '🔑 Crear cuenta de acceso';
   });
 }
+const FE_JORNADAS = ['Lunes a viernes', 'Lunes a sábado', 'Por turnos'];
+const FE_HORARIOS = [['08:00 a 17:00', '8:00 a. m. a 5:00 p. m.'], ['08:00 a 18:00', '8:00 a. m. a 6:00 p. m.'],
+                     ['09:00 a 17:00', '9:00 a. m. a 5:00 p. m.'], ['09:00 a 18:00', '9:00 a. m. a 6:00 p. m.'],
+                     ['Asignado por el jefe', 'Asignado por el jefe']];
+const feHorarioTxt = h => (FE_HORARIOS.find(x => x[0] === h) || [h, h])[1] || '';
+const FE_DIAS_N = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const feDiasTxt = r => r && r.dias ? (r.dias.includes(6) ? 'Lunes a sábado' : 'Lunes a viernes') + ' (' + r.fuente + ')' : '';
+const feCargoDe = nombre => { const j = SC.empleados.find(e => e.name === nombre); return j?.cargo ? ' · ' + j.cargo : ''; };
 const feFila = (t, v) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #eef1f7;font-size:13px">
   <span class="text-muted">${t}</span><span style="text-align:right">${v === null || v === undefined || String(v).trim() === '' ? '<span class="text-muted">—</span>' : feE(v)}</span></div>`;
 const feEdad = f => { const a = Math.floor((Date.now() - new Date(f + 'T12:00:00')) / 31557600000); return isFinite(a) && a > 0 ? ` (${a} años)` : ''; };
@@ -170,12 +183,33 @@ function fichaEditarPersonales(empId) {
       <div class="form-group"><label class="form-label">Estado civil</label><select class="form-select" id="fe-civil">
         ${civiles.map(o => `<option ${o === (emp.estadoCivil || '') ? 'selected' : ''} value="${feE(o)}">${feE(o) || '—'}</option>`).join('')}</select></div></div>
     <div class="form-row">${inp('fe-hijos', 'Número de hijos', emp.numHijos, 'number')}${inp('fe-acargo', 'Personas a cargo', emp.personasACargo, 'number')}</div>
-    <div class="form-row">${inp('fe-jefe', 'Jefe inmediato', emp.jefeInmediato)}${inp('fe-jornada', 'Jornada', emp.jornada, 'text', 'Diurna, 24/7 (turnos)…')}</div>
+    <div class="form-group"><label class="form-label">Jefe inmediato</label><div id="fe-jefe-box" class="text-sm text-muted">Consultando…</div></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Jornada</label><select class="form-select" id="fe-jornada">
+        <option value="">—</option>${FE_JORNADAS.map(o => `<option ${o === emp.jornada ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+      <div class="form-group"><label class="form-label">Horario</label><select class="form-select" id="fe-horario">
+        <option value="">—</option>${FE_HORARIOS.map(([v, t]) => `<option value="${v}" ${v === emp.horario ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+    <div class="text-xs text-muted" style="margin:-6px 0 10px">La jornada define qué días cuentan como hábiles en sus vacaciones (si trabaja de lunes a viernes, el sábado no se descuenta) y actualiza su horario registrado.</div>
     <div style="font-weight:700;color:var(--navy);margin:6px 0">Contacto de emergencia</div>
     ${inp('fe-cen', 'Nombre', emp.contactoEmergenciaNombre)}
     <div class="form-row">${inp('fe-cet', 'Teléfono', emp.contactoEmergenciaTel, 'tel')}${inp('fe-cep', 'Parentesco', emp.contactoEmergenciaParentesco)}</div>
     <div class="flex gap-3 mt-2"><button class="btn btn-ghost" style="flex:1" onclick="closeModal('modal-fe-personales')">Cancelar</button>
       <button class="btn btn-primary" style="flex:1" id="fe-btn" onclick="fichaGuardarPersonales('${feE(empId)}')">💾 Guardar</button></div>`);
+  feCargarJefe(emp);
+}
+// El jefe sale solo del líder del área; si es líder de área, RRHH elige Gerente General o CEO
+async function feCargarJefe(emp) {
+  const box = document.getElementById('fe-jefe-box'); if (!box) return;
+  const r = await sbFetch('rpc/jefe_inmediato_opciones', 'POST', { p_emp: emp.id });
+  if (!r || typeof r !== 'object') { box.textContent = emp.jefeInmediato || '—'; return; }
+  if (r.es_lider && !r.es_gerencia) {
+    const ops = [r.gerente ? [r.gerente, 'Gerente General'] : null, r.ceo ? [r.ceo, 'CEO'] : null].filter(Boolean);
+    box.innerHTML = `<select class="form-select" id="fe-jefe">${ops.map(([n, c]) => `<option value="${feE(n)}" ${n === r.jefe ? 'selected' : ''}>${feE(n)} · ${c}</option>`).join('')}</select>
+      <div class="text-xs text-muted mt-1">Es líder de área: reporta a Gerencia.</div>`;
+  } else {
+    box.innerHTML = `<b>${feE(r.jefe || 'No aplica (CEO)')}</b>${r.jefe ? `<span class="text-muted">${feE(feCargoDe(r.jefe))}</span>` : ''}
+      <div class="text-xs text-muted mt-1">${r.es_gerencia ? 'Gerencia.' : 'Se asigna automáticamente: es el líder de su área (cambia en «Líderes por área»).'}</div>`;
+  }
 }
 async function fichaGuardarPersonales(empId) {
   const emp = SC.empleados.find(e => e.id === empId); if (!emp) return;
@@ -184,13 +218,16 @@ async function fichaGuardarPersonales(empId) {
   const tel = v('fe-cet');
   if (tel && !/^\d{7,10}$/.test(tel.replace(/\D/g, ''))) { showNotif('El teléfono de emergencia no es válido', 'error'); return; }
   const fila = { fecha_nacimiento: v('fe-nac'), estado_civil: v('fe-civil'), num_hijos: n('fe-hijos'), personas_a_cargo: n('fe-acargo'),
-                 jefe_inmediato: v('fe-jefe'), jornada: v('fe-jornada'), contacto_emergencia_nombre: v('fe-cen'),
+                 jornada: v('fe-jornada'), horario: v('fe-horario'), contacto_emergencia_nombre: v('fe-cen'),
                  contacto_emergencia_tel: tel ? tel.replace(/\D/g, '') : null, contacto_emergencia_parentesco: v('fe-cep') };
+  if (document.getElementById('fe-jefe')) fila.jefe_inmediato = v('fe-jefe');   // solo líderes de área: elige CEO o Gerente
   const btn = document.getElementById('fe-btn'); if (btn) btn.disabled = true;
-  const r = await sbFetch('empleados', 'PATCH', fila, `?id=eq.${encodeURIComponent(empId)}`);
+  const r = await sbFetch('empleados', 'PATCH', fila, `?id=eq.${encodeURIComponent(empId)}`, { Prefer: 'return=representation' });
   if (btn) btn.disabled = false;
   if (r === null) return;
-  Object.assign(emp, feDesdeFila(fila));
+  // La base recalcula el jefe inmediato: se toma lo que quedó guardado
+  Object.assign(emp, feDesdeFila(Array.isArray(r) && r[0] ? r[0] : fila));
+  if (fila.jornada) await feSincronizarHorario(emp);
   closeModal('modal-fe-personales'); showNotif('✅ Datos personales guardados');
   fichaRenderCompletitud(emp);
 }
@@ -199,10 +236,88 @@ function feDesdeFila(r) {
   return {
     fechaNacimiento: r.fecha_nacimiento || '', estadoCivil: r.estado_civil || '',
     numHijos: r.num_hijos ?? null, personasACargo: r.personas_a_cargo ?? null,
-    jefeInmediato: r.jefe_inmediato || '', jornada: r.jornada || '',
+    jefeInmediato: r.jefe_inmediato || '', jornada: r.jornada || '', horario: r.horario || '',
     contactoEmergenciaNombre: r.contacto_emergencia_nombre || '', contactoEmergenciaTel: r.contacto_emergencia_tel || '',
     contactoEmergenciaParentesco: r.contacto_emergencia_parentesco || '',
   };
+}
+
+// La jornada de la ficha también queda como horario registrado (lo usan vacaciones y asistencia)
+async function feSincronizarHorario(emp) {
+  const dias = emp.jornada === 'Lunes a viernes' ? ['L', 'M', 'X', 'J', 'V'] : ['L', 'M', 'X', 'J', 'V', 'S'];
+  const [ent, sal] = /^\d{2}:\d{2} a \d{2}:\d{2}$/.test(emp.horario || '') ? emp.horario.split(' a ') : ['', ''];
+  const tipo = emp.jornada === 'Por turnos' ? 'rotativo' : 'fijo';
+  const fila = { emp_id: emp.id, tipo, dias_laborales: JSON.stringify(dias), entrada: ent, salida: sal,
+                 modificado_por: SC.user?.name || '', modificado_rol: SC.user?.roleName || SC.user?.role || '', fecha: new Date().toISOString() };
+  const r = await sbFetch('horarios', 'POST', fila, '?on_conflict=emp_id', { Prefer: 'resolution=merge-duplicates,return=minimal' });
+  if (r === null) return;
+  SC.horarios = SC.horarios || {};
+  const h = SC.horarios[emp.id] || { dias: {}, descanso: 0, horasSemana: 0, descripcion: '' };
+  Object.assign(h, { tipo, diasLaborales: dias, entrada: ent, salida: sal, modificadoPor: fila.modificado_por });
+  SC.horarios[emp.id] = h;
+}
+
+// ─── Nómina y bonos no salariales (CONFIDENCIAL) ─────────────
+// La tabla empleados_nomina solo la leen RRHH, Gerencia, Jurídica y Super Admin
+// (lo garantiza la base con RLS); el colaborador y el líder de área no la ven.
+const FE_NOM = [
+  ['Devengos', [['salario', 'Salario básico'], ['auxilio_transporte', 'Auxilio de transporte'], ['no_salarial_mensual', 'Bono no salarial mensual'],
+                ['no_salarial_ocasional', 'Bono no salarial ocasional'], ['devengo', 'Devengo'], ['total', 'Total']]],
+  ['Prestaciones (provisión)', [['cesantias', 'Cesantías'], ['int_cesantias', 'Intereses cesantías'], ['prima', 'Prima'], ['vacaciones', 'Vacaciones'], ['prestaciones', 'Total prestaciones']]],
+  ['Seguridad social y parafiscales', [['pension_patronal', 'Pensión (empresa)'], ['salud_patronal', 'Salud (empresa)'], ['arl', 'ARL'], ['caja', 'Caja de compensación'],
+                ['sena', 'SENA'], ['icbf', 'ICBF'], ['seguridad_social', 'Total seguridad social']]],
+];
+const fePeso = n => (n === null || n === undefined || n === '') ? '—' : '$ ' + Math.round(Number(n)).toLocaleString('es-CO');
+async function fichaRenderNomina(emp) {
+  const box = document.getElementById('fe-nomina'); if (!box || !feVeFicha()) return;
+  const r = await sbFetch('empleados_nomina', 'GET', null, `?emp_id=eq.${encodeURIComponent(emp.id)}&select=*`);
+  if (!Array.isArray(r) || SC.currentEmpId !== emp.id) return;
+  const n = r[0];
+  const bonos = n ? (Number(n.no_salarial_mensual) || 0) + (Number(n.no_salarial_ocasional) || 0) : 0;
+  box.innerHTML = `<div class="glass-card p-5 mb-4" style="border-left:4px solid #7c3aed">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <div><div style="font-weight:700;font-size:14px;color:var(--navy)">💰 Nómina y bonos no salariales</div>
+        <div class="text-xs" style="color:#7c3aed">🔒 Confidencial · no lo ve el colaborador ni su líder de área</div></div>
+      ${feRRHH() ? `<button class="btn btn-ghost btn-sm" onclick="fichaEditarBonos('${feE(emp.id)}')">✏️ Bonos no salariales</button>` : ''}
+    </div>
+    ${!n ? '<div class="text-sm text-muted">Sin valores de nómina registrados.</div>' : `
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div class="stat-card" style="padding:10px 14px;flex:1;min-width:150px"><div class="stat-label">Bonos no salariales / mes</div><div class="stat-value" style="font-size:18px;color:#7c3aed">${fePeso(bonos)}</div>
+          ${n.bono_concepto ? `<div class="text-xs text-muted">${feE(n.bono_concepto)}</div>` : ''}</div>
+        <div class="stat-card" style="padding:10px 14px;flex:1;min-width:150px"><div class="stat-label">Costo mensual empresa</div><div class="stat-value" style="font-size:18px">${fePeso(n.costo_mes)}</div></div>
+        <div class="stat-card" style="padding:10px 14px;flex:1;min-width:150px"><div class="stat-label">Riesgo ARL · Dotación</div><div class="stat-value" style="font-size:16px">${feE(n.clase_riesgo || '—')} · ${n.dotacion === true ? 'Sí' : n.dotacion === false ? 'No' : '—'}</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px">
+        ${FE_NOM.map(([g, cs]) => `<div><div class="text-xs" style="font-weight:700;color:#64748b;margin-bottom:4px">${g}</div>
+          ${cs.map(([k, t]) => feFila(t, fePeso(n[k]))).join('')}</div>`).join('')}
+      </div>
+      <div class="text-xs text-muted mt-2">Fuente: ${feE(n.fuente || '—')} · actualizado ${feE(String(n.updated_at || '').slice(0, 10))}${n.updated_by ? ' por ' + feE(n.updated_by) : ''}</div>`}
+  </div>`;
+  box.dataset.nomina = JSON.stringify(n || {});
+}
+function fichaEditarBonos(empId) {
+  if (!feRRHH()) return;
+  const emp = SC.empleados.find(e => e.id === empId);
+  let n = {}; try { n = JSON.parse(document.getElementById('fe-nomina')?.dataset.nomina || '{}'); } catch (e) {}
+  feModal('modal-fe-bonos', '💰 Bonos no salariales · ' + (emp?.name || ''), `
+    <div class="info-box" style="font-size:12px;margin-bottom:10px">🔒 Confidencial: el colaborador no ve estos valores.</div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Bono no salarial mensual ($)</label><input class="form-input" id="fe-bm" type="number" min="0" step="1000" value="${n.no_salarial_mensual ?? ''}"></div>
+      <div class="form-group"><label class="form-label">Bono no salarial ocasional ($)</label><input class="form-input" id="fe-bo" type="number" min="0" step="1000" value="${n.no_salarial_ocasional ?? ''}"></div></div>
+    <div class="form-group"><label class="form-label">Concepto</label><input class="form-input" id="fe-bc" value="${feE(n.bono_concepto || '')}" placeholder="Ej.: bono de rodamiento, alimentación, cumplimiento…"></div>
+    <div class="flex gap-3 mt-2"><button class="btn btn-ghost" style="flex:1" onclick="closeModal('modal-fe-bonos')">Cancelar</button>
+      <button class="btn btn-primary" style="flex:1" id="fe-bbtn" onclick="fichaGuardarBonos('${feE(empId)}')">💾 Guardar</button></div>`);
+}
+async function fichaGuardarBonos(empId) {
+  const num = id => { const x = document.getElementById(id)?.value; return x === '' || x == null ? null : Math.max(0, Number(x) || 0); };
+  const fila = { emp_id: empId, no_salarial_mensual: num('fe-bm'), no_salarial_ocasional: num('fe-bo'),
+                 bono_concepto: document.getElementById('fe-bc')?.value.trim() || null, updated_by: SC.user?.name || '', updated_at: new Date().toISOString() };
+  const btn = document.getElementById('fe-bbtn'); if (btn) btn.disabled = true;
+  const r = await sbFetch('empleados_nomina', 'POST', fila, '?on_conflict=emp_id', { Prefer: 'resolution=merge-duplicates,return=minimal' });
+  if (btn) btn.disabled = false;
+  if (r === null) return;
+  closeModal('modal-fe-bonos'); showNotif('✅ Bonos guardados');
+  const emp = SC.empleados.find(e => e.id === empId); if (emp) fichaRenderNomina(emp);
 }
 
 // ─── Foto: se reduce y se guarda en la base ──────────────────
@@ -308,6 +423,6 @@ async function guardarPerfilCargoDB(cargo) {
   return r !== null;
 }
 
-Object.assign(window, { fichaRevisarCuenta, fichaCompletitud, fichaIncompleta, fichaChipLista, fichaRenderCompletitud, fichaEditarPersonales,
+Object.assign(window, { fichaRenderNomina, fichaEditarBonos, fichaGuardarBonos, fichaRevisarCuenta, fichaCompletitud, fichaIncompleta, fichaChipLista, fichaRenderCompletitud, fichaEditarPersonales,
   fichaGuardarPersonales, feDesdeFila, fichaGuardarFoto, fichaSubirFotoRRHH, fichaRevisarFoto, fichaPrevisualizar,
   fichaConfirmarFoto, cargarPerfilesCargoDB, guardarPerfilCargoDB });

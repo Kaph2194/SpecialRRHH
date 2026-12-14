@@ -2956,7 +2956,7 @@ function updateTratamientoPermiso() {
     if (notaEl) notaEl.style.display = 'none';
   }
   // Solo admins/RH ven estos campos
-  const role = window.SC?.user?.role;
+  const role = ((typeof SC !== 'undefined') ? SC : window.SC)?.user?.role;
   const soloRH = ['superadmin','analista_rrhh'].includes(role);
   if (grupoEl) grupoEl.style.display = soloRH ? '' : 'none';
   const descGrp = document.getElementById('perm-descontable-group');
@@ -3004,7 +3004,7 @@ function togglePermisoHoras() {
   document.getElementById('perm-horas-fields').style.display = esPorHoras ? '' : 'none';
   // Descontable: only show for admin/analista roles (hidden for employees who don't have access to this)
   const descGroup = document.getElementById('perm-descontable-group');
-  const roleU = window.SC?.user?.role;
+  const roleU = ((typeof SC !== 'undefined') ? SC : window.SC)?.user?.role;
   const soloRH2 = ['superadmin','analista_rrhh'].includes(roleU);
   if (descGroup) descGroup.style.display = soloRH2 ? '' : 'none';
   const tratGrp = document.getElementById('perm-tratamiento-group');
@@ -3075,21 +3075,26 @@ function checkVacFechas() {
   if (!ini || !fin) { if(err) err.style.display='none'; if(btn) btn.disabled=false; return; }
   const hoy0 = new Date(new Date().toDateString());
   const antic = Math.floor((new Date(ini+'T00:00:00') - hoy0)/86400000);
-  const habiles = window.calcDiasHabilesVac ? window.calcDiasHabilesVac(ini, fin) : 0;
+
   const calendario = Math.floor((new Date(fin+'T00:00:00') - new Date(ini+'T00:00:00'))/86400000) + 1;
   const esEmp = SC.user?.role === 'empleado';
   let msg = '';
-  const emp0 = window.SC?.empleados?.find(e => e.id === (window.SC?.currentDocContext?.empId || window.SC?.user?.empId));
+  // SC se declara con const en app.js: no existe como window.SC
+  const _SC = (typeof SC !== 'undefined') ? SC : window.SC;
+  const emp0 = _SC?.empleados?.find(e => e.id === (_SC?.currentDocContext?.empId || _SC?.user?.empId));
   const disp = emp0 && window.calcVacInfo ? window.calcVacInfo(emp0).diasDisponibles : null;
+  // Solo cuentan los días que labora según su horario (sábado no cuenta si trabaja de lunes a viernes)
+  const habiles = window.calcDiasHabilesVac ? window.calcDiasHabilesVac(ini, fin, emp0?.id) : 0;
+  const fuenteLab = window.diasLaboralesVac ? window.diasLaboralesVac(emp0?.id).fuente : '';
   if (new Date(fin) < new Date(ini)) msg = '⛔ La fecha de fin debe ser posterior a la de inicio.';
-  else if (habiles < 1) msg = '⛔ El período solo tiene domingos/festivos (0 días hábiles).';
+  else if (habiles < 1) msg = '⛔ El período no tiene días laborales del colaborador (solo descansos/festivos).';
   else if (esEmp && antic < 15) msg = `⛔ Las vacaciones requieren mínimo 15 días calendario de anticipación. Faltan ${antic} día(s).`;
   else if (esEmp && disp !== null && habiles > disp) msg = `⛔ Solicitaste ${habiles} días hábiles pero solo tienes ${disp} disponibles.`;
   // Mostrar el desglose de días
   const dh = document.getElementById('vac-dias-habiles');
   if (dh && !msg) {
     dh.style.display = 'flex';
-    dh.innerHTML = `📅 <strong>${habiles} día(s) hábil(es)</strong> de vacaciones (${calendario} días calendario, se excluyen ${calendario-habiles} domingos/festivos)`;
+    dh.innerHTML = `📅 <strong>${habiles} día(s) hábil(es)</strong> de vacaciones (${calendario} días calendario, se excluyen ${calendario-habiles} días de descanso/festivos · según ${fuenteLab})`;
   } else if (dh) { dh.style.display = 'none'; }
   if (err) { err.style.display = msg ? 'flex' : 'none'; err.textContent = msg; }
   if (btn) { btn.disabled = !!msg; btn.style.opacity = msg ? '.45' : '1'; }
@@ -3113,9 +3118,9 @@ function handlePermDrop(e) {
 }
 </script>
 
-<script src="app.js?v=56"></script>
+<script src="app.js?v=57"></script>
 <script src="periodos.js?v=1"></script>
-<script src="ficha_empleado.js?v=1"></script>
+<script src="ficha_empleado.js?v=2"></script>
 <script src="hseq.js?v=4"></script>
 <script src="pendientes.js?v=2"></script>
 <script src="buzon.js?v=2"></script>
