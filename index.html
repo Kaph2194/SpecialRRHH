@@ -317,7 +317,7 @@
     <div id="view-bodega" class="view">
       <div class="section-header mb-4">
         <div class="section-title">Bodega <span>Documental</span></div>
-        <button class="btn btn-primary btn-sm" id="btn-add-bodega" onclick="openModal('modal-add-doc-bodega')" style="display:none">+ Subir Documento</button>
+        <button class="btn btn-primary btn-sm" id="btn-add-bodega" onclick="openBodegaDoc()" style="display:none">+ Subir Documento</button>
       </div>
       <div class="filter-bar mb-4">
         <select id="bodega-cat-filter" class="form-select" onchange="renderBodega()" style="width:220px">
@@ -605,6 +605,7 @@
       </div>
     </div>
 
+    <div id="view-matriz-accesos" class="view"></div>
     <div id="view-areas" class="view">
       <div class="section-header mb-4">
         <div class="section-title">Áreas <span>Organizacionales</span></div>
@@ -3120,10 +3121,10 @@ function handlePermDrop(e) {
 }
 </script>
 
-<script src="app.js?v=60"></script>
+<script src="app.js?v=61"></script>
 <script src="periodos.js?v=1"></script>
 <script src="ficha_empleado.js?v=2"></script>
-<script src="accesos_area.js?v=1"></script>
+<script src="accesos_area.js?v=2"></script>
 <script src="hseq.js?v=5"></script>
 <script src="pendientes.js?v=2"></script>
 <script src="buzon.js?v=2"></script>
@@ -3133,10 +3134,11 @@ function handlePermDrop(e) {
 <script src="permisos_aclaraciones.js?v=1"></script>
 <script src="viz.js?v=1"></script>
 <script src="tablero.js?v=2"></script>
-<script src="pesv.js?v=6"></script>
-<script src="pesv_operacion.js?v=3"></script>
+<script src="pesv.js?v=7"></script>
+<script src="pesv_sisi.js?v=1"></script>
+<script src="pesv_operacion.js?v=4"></script>
 <script src="sig.js?v=8"></script>
-<script src="sgd.js?v=2"></script>
+<script src="sgd.js?v=3"></script>
 <script src="gerencia.js?v=4"></script>
 <script src="comite.js?v=4"></script>
 <script src="lideres.js?v=5"></script>

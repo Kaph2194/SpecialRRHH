@@ -1193,7 +1193,7 @@ function esSoloLiderHSEQ() {
 }
 window.esSoloLiderHSEQ = esSoloLiderHSEQ;
 // Solo RRHH y superadmin editan o eliminan documentos de la bodega
-function puedeEditarBodega() { return esRRHHoAdmin(); }
+function puedeEditarBodega() { return esRRHHoAdmin() || (typeof scNivel === 'function' && scNivel('bodega') === 'editar'); }
 function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ() || (typeof scTieneAcceso === 'function' && scTieneAcceso('bodega')); }
 window.esLiderHSEQ      = esLiderHSEQ;
 window.puedeEditarBodega= puedeEditarBodega;
@@ -1350,6 +1350,7 @@ function buildSidebar() {
   addNavItem(nav, '📈', 'Reportería RRHH', 'reporteria');
   addNavSep(nav, 'ADMINISTRACIÓN');
   addNavItem(nav, '📐', 'Áreas', 'areas');
+  if (typeof renderMatrizAccesos === 'function' && esRRHHoAdmin()) addNavItem(nav, '🔐', 'Matriz de accesos', 'matriz-accesos');
   addNavItem(nav, '🎯', 'Perfiles de Cargo', 'perfiles-cargo');
   addNavItem(nav, '⚖️', 'Disciplinarios', 'disciplinarios');
   // Canal de Denuncias: solo jurídica, gerencia, CEO, superadmin
@@ -1415,6 +1416,7 @@ const VIEW_TITLES = {
   gerencia: ['Panel de Gerencia', 'Solo Lectura · Indicadores'],
   'denuncias-admin': ['Canal de Denuncias', 'Reportes confidenciales'],
   areas: ['Áreas Organizacionales', 'Estructura Organizacional'],
+  'matriz-accesos': ['Matriz de accesos', 'Lectura y edición por rol y por área'],
   pdf: ['Visor de Documento', 'Visualización PDF'],
   'empresas-admin':  ['Gestión de Empresas', 'Superadmin · Empresas contratantes'],
   'disciplinarios':  ['Procesos Disciplinarios', 'Gestión de procesos y seguimiento'],
@@ -1437,7 +1439,7 @@ function showView(viewId) {
     else if (esLiderHSEQ()) permitidas = [...new Set([...permitidas, ...vistasHSEQ])];
     // Accesos adicionales que da su área (accesos_area.js)
     if (typeof scTieneAcceso === 'function') {
-      if (scTieneAcceso('pesv')) permitidas.push('pesv');
+      if (typeof scNivel === 'function' && scNivel('pesv')) permitidas.push('pesv');   // leer o editar
       if (scTieneAcceso('bodega')) permitidas.push('bodega');
       if (scTieneAcceso('hseq_lectura')) permitidas.push('hseq');
     }
@@ -1506,6 +1508,7 @@ function showView(viewId) {
   else if (viewId === 'lideres-area') { if (typeof renderLideresArea === 'function') renderLideresArea(); }
   else if (viewId === 'delegaciones') { if (typeof renderComite === 'function') renderComite(); else if (typeof renderDelegaciones === 'function') renderDelegaciones(); }
   else if (viewId === 'areas') { renderAreas(); }
+  else if (viewId === 'matriz-accesos') { if (typeof renderMatrizAccesos === 'function') renderMatrizAccesos(); }
   else if (viewId === 'perfiles-cargo')    { renderPerfilesCargo(); }
   else if (viewId === 'novedades-diarias') { renderNovedadesDiarias(); }
   else if (viewId === 'novedades-area')    { renderNovedadesAreaCalendar(); }
@@ -1543,8 +1546,8 @@ function setupBodegaActions(el) {
   const btn = document.getElementById('btn-add-bodega');
   if (puedeSubirBodega()) {
     if (btn) btn.style.display = '';
-    el.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openModal('modal-add-doc-bodega')">+ Subir Documento</button>`;
-    if (!esRRHHoAdmin()) {
+    el.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openBodegaDoc()">+ Subir Documento</button>`;
+    if (!puedeEditarBodega()) {
       el.innerHTML += '<span class="text-xs text-muted" style="margin-left:8px">Puedes cargar documentos; la edición y eliminación la realiza RRHH.</span>';
     }
   } else {
@@ -3846,7 +3849,7 @@ const BODEGA_CATS = {
 };
 
 function eliminarDocBodega(id) {
-  if (!puedeEditarBodega()) { showNotif('Solo Recursos Humanos puede eliminar documentos de la bodega', 'error'); return; }
+  if (!puedeEditarBodega()) { showNotif('No tienes permiso para eliminar documentos de la bodega', 'error'); return; }
   const d = SC.bodega.find(x => x.id === id);
   if (!d || !confirm(`¿Eliminar "${d.name}" de la bodega documental?`)) return;
   SC.bodega = SC.bodega.filter(x => x.id !== id);
@@ -3888,14 +3891,15 @@ function renderBodega() {
         <div style="font-size:28px">${catInfo.icon}</div>
         <div style="flex:1">
           <div style="font-weight:600;font-size:13px;color:var(--navy)">${escH(doc.name)}</div>
-          <div class="text-xs text-muted">${doc.desc}</div>
+          <div class="text-xs text-muted">${escH(doc.desc||'')}</div>
           <div class="text-xs text-muted mt-1">📅 ${doc.fecha}</div>
         </div>
         <div style="display:flex;gap:4px;align-items:center">
           ${doc.driveUrl ? `<a href="${doc.driveUrl}" target="_blank" class="btn btn-ghost btn-sm">👁️</a>`
             : doc.fileData ? `<button class="btn btn-ghost btn-sm" onclick="openPDFViewerData('${doc.id}',true)">👁️</button>`
             : `<span class="badge badge-grey">Sin archivo</span>`}
-          ${puedeEditarBodega() ? `<button class="btn btn-danger btn-sm" onclick="eliminarDocBodega('${doc.id}')" title="Eliminar (solo RRHH)">🗑</button>` : ''}
+          ${puedeEditarBodega() ? `<button class="btn btn-ghost btn-sm" onclick="openBodegaDoc('${doc.id}')" title="Editar">✏️</button>
+            <button class="btn btn-danger btn-sm" onclick="eliminarDocBodega('${doc.id}')" title="Eliminar">🗑</button>` : ''}
         </div>
       `;
       grid.appendChild(card);
@@ -3905,6 +3909,22 @@ function renderBodega() {
   });
 }
 
+// Abrir la bodega para cargar (nuevo) o editar un documento existente
+function openBodegaDoc(id) {
+  const doc = id ? SC.bodega.find(d => d.id === id) : null;
+  if (id && (!doc || !puedeEditarBodega())) return;
+  SC.bodegaEditId = doc ? doc.id : null;
+  SC.pendingFile = null;
+  const m = document.getElementById('modal-add-doc-bodega');
+  const t = m?.querySelector('.modal-title'); if (t) t.textContent = doc ? 'Editar documento de la Bodega' : 'Subir Documento a Bodega';
+  document.getElementById('bd-name').value = doc?.name || '';
+  if (doc) document.getElementById('bd-cat').value = doc.cat;
+  document.getElementById('bd-desc').value = doc?.desc || '';
+  document.getElementById('bd-lbl').textContent = doc ? `📎 ${doc.fileName || 'Archivo actual'} · arrastra otro para reemplazarlo` : 'Arrastra el archivo aquí';
+  openModal('modal-add-doc-bodega');
+}
+window.openBodegaDoc = openBodegaDoc;
+
 function saveBodegaDoc() {
   if (!puedeSubirBodega()) { showNotif('No tienes permiso para cargar documentos a la bodega', 'error'); return; }
   const name = document.getElementById('bd-name').value.trim();
@@ -3913,6 +3933,24 @@ function saveBodegaDoc() {
 
   const bdFileData = SC.pendingFile?.data||null;
   const bdFileName = SC.pendingFile?.name||null;
+
+  // Edición (RRHH o líder con bodega «editar»): datos y, si se adjunta, archivo nuevo
+  const editando = SC.bodegaEditId ? SC.bodega.find(d => d.id === SC.bodegaEditId) : null;
+  if (editando) {
+    if (!puedeEditarBodega()) { showNotif('No tienes permiso para editar documentos de la bodega', 'error'); return; }
+    Object.assign(editando, { name, cat, desc: document.getElementById('bd-desc').value });
+    SC.bodegaEditId = null; SC.pendingFile = null;
+    closeModal('modal-add-doc-bodega');
+    const terminar = () => { sbSaveBodega(editando); registrarAuditoria('editar', 'bodega', editando.id, name); showNotif('Documento actualizado ✅'); renderBodega(); };
+    if (!bdFileData) { terminar(); return; }
+    showNotif('Subiendo archivo nuevo…');
+    uploadToDrive(bdFileData, bdFileName || name + '.pdf', 'bodega', cat).then(ref => {
+      if (ref) Object.assign(editando, { driveId: ref, driveUrl: driveViewUrl(ref), fileData: null, fileName: bdFileName });
+      else showNotif('⚠️ No se pudo subir el archivo nuevo; se guardaron los demás datos', 'error');
+      terminar();
+    });
+    return;
+  }
   if (!bdFileData) { showNotif('Adjunta el archivo del documento', 'error'); return; }
 
   const doc = {

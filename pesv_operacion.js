@@ -304,7 +304,7 @@ window.pvoSubirSoporteCap = pvoSubirSoporteCap; window.pvoQuitarSoporteCap = pvo
 
 // Llena los indicadores de formación del paso 20 (cumplimiento y cobertura) del trimestre actual
 function pvoAIndicadores() {
-  const ev = PV.evals[0]; if (!ev || !pesvPuedeEditar()) return;
+  const ev = typeof pesvEval === 'function' ? pesvEval() : PV.evals[0]; if (!ev || !pesvPuedeEditar()) return;
   const d = new Date(), q = Math.floor(d.getMonth() / 3), anio = String(d.getFullYear());
   const desde = `${anio}-${String(q * 3 + 1).padStart(2, '0')}-01`, hasta = `${anio}-${String(q * 3 + 3).padStart(2, '0')}-31`;
   const enQ = PVO.caps.filter(c => { const f = pvoFechaCap(c); return f >= desde && f <= hasta && c.estado_ejecucion !== 'cancelada'; });
