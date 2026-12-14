@@ -691,7 +691,7 @@ function dbToCand(r) {
     areaId: r.area_id, cargo: r.cargo||'', empresaId: r.empresa_id||'',
     status: r.status||'pendiente', exp: r.exp||'', score: r.score||null,
     notes: r.notes||'', date: r.fecha||'',
-    evaluation: null, cvData: null, cvName: null,
+    evaluation: r.evaluacion || null, evaluadoPor: r.evaluado_por || '', cvData: null, cvName: r.cv_name || null,
   };
 }
 function dbToBodega(r) {
@@ -832,6 +832,7 @@ async function sbSaveCand(c) {
     area_id:c.areaId||null, cargo:c.cargo||'', empresa_id:c.empresaId||null,
     status:c.status||'pendiente', exp:c.exp||'', score:c.score||null,
     notes:c.notes||'', fecha:c.date||'',
+    ...(c.evaluation ? { evaluacion: c.evaluation, evaluado_por: c.evaluadoPor || SC.user?.name || '', evaluado_at: new Date().toISOString() } : {}),
   };
   await sbFetch('candidatos','POST',row,'',{'Prefer':'resolution=merge-duplicates,return=minimal'});
 }
@@ -1193,7 +1194,7 @@ function esSoloLiderHSEQ() {
 window.esSoloLiderHSEQ = esSoloLiderHSEQ;
 // Solo RRHH y superadmin editan o eliminan documentos de la bodega
 function puedeEditarBodega() { return esRRHHoAdmin(); }
-function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ(); }
+function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ() || (typeof scTieneAcceso === 'function' && scTieneAcceso('bodega')); }
 window.esLiderHSEQ      = esLiderHSEQ;
 window.puedeEditarBodega= puedeEditarBodega;
 window.puedeSubirBodega = puedeSubirBodega;
@@ -1313,6 +1314,10 @@ function buildSidebar() {
       addNavSep(nav, 'DOCUMENTOS');
       addNavItem(nav, '🗄', 'Bodega Documental', 'bodega');
       if (typeof agregarNavHSEQ === 'function') agregarNavHSEQ(nav);
+    } else if (typeof scTieneAcceso === 'function') {
+      // Accesos que da su área (p. ej. PESV): bodega y HSEQ en lectura (PESV y KPI salen en «Sistema de gestión»)
+      if (scTieneAcceso('bodega')) { addNavSep(nav, 'DOCUMENTOS'); addNavItem(nav, '🗄', 'Bodega Documental', 'bodega'); }
+      if (scTieneAcceso('hseq_lectura') && typeof agregarNavHSEQ === 'function') agregarNavHSEQ(nav);
     }
     if (typeof agregarNavBuzon === 'function') agregarNavBuzon(nav);
     if (typeof agregarNavComites === 'function') agregarNavComites(nav);
@@ -1430,6 +1435,12 @@ function showView(viewId) {
     const vistasHSEQ = ['portal','portal-retirado','bodega','hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones','sgd'];
     if (esSoloLiderHSEQ()) permitidas = vistasHSEQ;
     else if (esLiderHSEQ()) permitidas = [...new Set([...permitidas, ...vistasHSEQ])];
+    // Accesos adicionales que da su área (accesos_area.js)
+    if (typeof scTieneAcceso === 'function') {
+      if (scTieneAcceso('pesv')) permitidas.push('pesv');
+      if (scTieneAcceso('bodega')) permitidas.push('bodega');
+      if (scTieneAcceso('hseq_lectura')) permitidas.push('hseq');
+    }
     // Vista no permitida: a la primera de su menú (el líder solo de HSEQ no tiene "Empleados")
     if (!permitidas.includes(viewId)) viewId = permitidas.includes('empleados') ? 'empleados' : permitidas[0];
   }
@@ -1533,7 +1544,7 @@ function setupBodegaActions(el) {
   if (puedeSubirBodega()) {
     if (btn) btn.style.display = '';
     el.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openModal('modal-add-doc-bodega')">+ Subir Documento</button>`;
-    if (esLiderHSEQ()) {
+    if (!esRRHHoAdmin()) {
       el.innerHTML += '<span class="text-xs text-muted" style="margin-left:8px">Puedes cargar documentos; la edición y eliminación la realiza RRHH.</span>';
     }
   } else {
@@ -3759,6 +3770,8 @@ function saveEvaluation() {
   c.score = calcScore();
   c.notes = document.getElementById('eval-notes').value;
   c.status = document.getElementById('eval-status')?.value || c.status;
+  c.evaluadoPor = SC.user?.name || '';
+  sbSaveCand(c);   // antes solo quedaba en memoria y se perdía al recargar
   showNotif(`Evaluación guardada · Score: ${c.score}% ✅`);
 }
 
@@ -3812,6 +3825,7 @@ function removeCLItem(secKey, idx) {
 
 function saveChecklistEditor() {
   SC.checklists[SC.clEditCargo] = deepClone(SC.clEditData);
+  if (typeof aaGuardarChecklist === 'function') aaGuardarChecklist(SC.clEditCargo);
   closeModal('modal-checklist-editor');
   showNotif(`Checklist actualizado para "${SC.clEditCargo}" ✅`);
   // Re-render checklist in eval view
@@ -5023,22 +5037,26 @@ function openEditPerfilModal() {
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) { showNotif('No se encontró tu perfil', 'error'); return; }
   document.getElementById('ep-name').value = emp.name;
+  const _epn = document.getElementById('ep-name'); if (_epn) { _epn.readOnly = true; _epn.title = 'El nombre lo corrige Recursos Humanos'; }
   document.getElementById('ep-email').value = emp.email || '';
   document.getElementById('ep-phone').value = emp.phone || '';
   document.getElementById('ep-dir').value = emp.dir || '';
   openModal('modal-edit-perfil');
 }
 
-function saveEditPerfil() {
+async function saveEditPerfil() {
   const empId = SC.user?.empId;
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) return;
-  emp.email = document.getElementById('ep-email').value.trim();
-  emp.phone = document.getElementById('ep-phone').value.trim();
-  emp.dir = document.getElementById('ep-dir').value.trim();
-  // Update session name
-  const newName = document.getElementById('ep-name').value.trim();
-  if (newName) emp.name = newName;
+  const email = document.getElementById('ep-email').value.trim();
+  const phone = document.getElementById('ep-phone').value.trim();
+  const dir   = document.getElementById('ep-dir').value.trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { showNotif('El correo no es válido', 'error'); return; }
+  if (phone && !/^\d{7,10}$/.test(phone.replace(/\D/g, ''))) { showNotif('El celular no es válido', 'error'); return; }
+  // Antes solo cambiaba la memoria: ahora se guarda (el nombre lo corrige RRHH)
+  const r = await sbFetch('empleados', 'PATCH', { email, phone, dir }, `?id=eq.${encodeURIComponent(empId)}`);
+  if (r === null) return;
+  Object.assign(emp, { email, phone, dir });
   closeModal('modal-edit-perfil');
   showNotif('Perfil actualizado ✅');
   renderPortal('perfil');
@@ -5566,14 +5584,17 @@ function saveEmpresa() {
     tel:    document.getElementById('emp-edit-tel').value,
     rep:    document.getElementById('emp-edit-rep').value,
   };
+  let guardada;
   if (SC.empresaEditId) {
     const idx = SC.empresas.findIndex(e => e.id === SC.empresaEditId);
-    if (idx >= 0) SC.empresas[idx] = { ...SC.empresas[idx], ...data };
+    if (idx >= 0) guardada = SC.empresas[idx] = { ...SC.empresas[idx], ...data };
   } else {
-    SC.empresas.push({ id: 'emp' + Date.now(), ...data });
+    guardada = { id: 'emp' + Date.now(), ...data };
+    SC.empresas.push(guardada);
   }
-  // Persistir empresas en localStorage para sobrevivir recargas
   persistEmpresasLocally();
+  // Se guarda en la base para todos (antes solo en este navegador)
+  if (guardada && typeof aaGuardarEmpresa === 'function') aaGuardarEmpresa(guardada);
   SC.empresaEditId = null;
   closeModal('modal-edit-empresa');
   showNotif('Empresa guardada ✅');
@@ -8366,6 +8387,8 @@ function saveMalla() {
   if (!SC.mallas[empId]) SC.mallas[empId] = {};
   SC.mallas[empId][periodo] = malla;
   try { localStorage.setItem('sc_mallas', JSON.stringify(SC.mallas)); } catch(e) {}
+  // Se guarda en la base (antes se perdía al recargar)
+  if (typeof aaGuardarMallas === 'function') aaGuardarMallas([[empId, periodo]]).then(ok => { if (!ok) showNotif('⚠️ La malla no se pudo guardar en la base', 'error'); });
   closeModal('modal-malla');
   showNotif('📋 Malla guardada para ' + periodo + ' ✅');
 }
@@ -8507,6 +8530,8 @@ function handleMallaExcelFile(e) {
       });
 
       try { localStorage.setItem('sc_mallas', JSON.stringify(SC.mallas)); } catch(e2) {}
+      if (typeof aaGuardarMallas === 'function')
+        aaGuardarMallas(Object.entries(SC.mallas).flatMap(([e, ps]) => Object.keys(ps || {}).map(p => [e, p])));
       const prev = document.getElementById('malla-excel-preview');
       if (prev) prev.innerHTML = `<div class="info-box" style="background:rgba(22,163,74,.08);border-color:var(--green);font-size:12px">✅ Malla procesada — ${guardados} registros guardados de ${rows.length} filas.</div>`;
       showNotif('📋 Malla de turnos importada ✅ — ' + guardados + ' registros');
@@ -8956,7 +8981,7 @@ function renderAreas() {
       <tr>
         <td style="font-size:20px">${a.icon}</td>
         <td style="font-weight:600">${escH(a.name)}</td>
-        <td class="text-sm text-muted">${escH(a.desc||'')}</td>
+        <td class="text-sm text-muted">${escH(a.desc||'')}${typeof aaAccesosTxt === 'function' && aaAccesosTxt(a).length ? `<div style="margin-top:4px">${aaAccesosTxt(a).map(t => `<span class="badge badge-blue" style="font-size:9px;margin:1px">${escH(t)}</span>`).join('')}</div>` : ''}</td>
         <td><span class="badge badge-navy">${empCnt}</span></td>
         <td><span class="badge badge-blue">${candCnt}</span></td>
         <td>${can('write')?`<button class="btn btn-ghost btn-sm" onclick="editArea(${a.id})">✏️</button>`:'—'}</td>
@@ -8988,6 +9013,9 @@ async function saveArea() {
   const r = await sbFetch('rpc/areas_guardar', 'POST', {
     p_id: SC.areaEditId || null, p_name: name, p_icon: document.getElementById('a-icon').value || '🏢',
     p_desc: document.getElementById('a-desc').value || '', p_positions: [...SC.areaPositions],
+    // Accesos del líder de esta área (accesos_area.js); solo los envía quien ve el editor
+    ...(typeof aaLeerAccesos === 'function' && document.getElementById('a-accesos')?.innerHTML
+        ? (() => { const x = aaLeerAccesos(); return { p_accesos: x.accesos, p_areas_lectura: x.lectura }; })() : {}),
   });
   if (!r || !r.id) return;   // sbFetch ya mostró el motivo
   areaDesdeFila(r);
@@ -9001,8 +9029,9 @@ async function saveArea() {
 function areaDesdeFila(r) {
   const pos = Array.isArray(r.positions) ? r.positions : [];
   const a = SC.areas.find(x => String(x.id) === String(r.id));
-  if (a) Object.assign(a, { name: r.name, icon: r.icon || a.icon, desc: r.descripcion ?? a.desc ?? '', positions: pos.length ? pos : (a.positions || []) });
-  else SC.areas.push({ id: Number(r.id), icon: r.icon || '🏢', name: r.name, desc: r.descripcion || '', positions: pos, subareas: [] });
+  const acc = { accesos: Array.isArray(r.accesos) ? r.accesos : [], areasLectura: (Array.isArray(r.areas_lectura) ? r.areas_lectura : []).map(String) };
+  if (a) Object.assign(a, { name: r.name, icon: r.icon || a.icon, desc: r.descripcion ?? a.desc ?? '', positions: pos.length ? pos : (a.positions || []), ...acc });
+  else SC.areas.push({ id: Number(r.id), icon: r.icon || '🏢', name: r.name, desc: r.descripcion || '', positions: pos, subareas: [], ...acc });
 }
 async function cargarAreasDB() {
   const filas = await sbFetch('areas', 'GET', null, '?select=*&order=id');
@@ -9010,6 +9039,8 @@ async function cargarAreasDB() {
   filas.filter(f => f.activo !== false).forEach(areaDesdeFila);
   try { populateSelects(); } catch (e) {}
   if (SC.currentView === 'areas') renderAreas();
+  // Los accesos del líder (PESV, bodega, HSEQ…) vienen del área: rehacer su menú
+  if (SC.user?.role === 'lider_area' && typeof scAccesos === 'function' && scAccesos().length) { try { buildSidebar(); } catch (e) {} }
 }
 window.cargarAreasDB = cargarAreasDB;
 
@@ -9019,6 +9050,7 @@ function openNuevaArea() {
   document.getElementById('modal-area-title').textContent = 'Nueva Área';
   ['a-icon','a-name','a-desc','a-pos-input'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   renderAreaPosTags();
+  if (typeof aaRenderAccesos === 'function') aaRenderAccesos(null);
   openModal('modal-add-area');
 }
 window.openNuevaArea = openNuevaArea;
@@ -9026,6 +9058,7 @@ function editArea(id) {
   const a = SC.areas.find(a=>a.id===id);
   if (!a) return;
   SC.areaEditId = id; SC.areaPositions = [...a.positions];
+  if (typeof aaRenderAccesos === 'function') setTimeout(() => aaRenderAccesos(a), 0);
   document.getElementById('modal-area-title').textContent = 'Editar Área';
   document.getElementById('a-icon').value = a.icon;
   document.getElementById('a-name').value = a.name;
@@ -9488,7 +9521,9 @@ function initNovedades() {
   if (!SC.novedades) SC.novedades = JSON.parse(localStorage.getItem('sc_novedades')||'[]');
 }
 
+// Se guardan en la base (antes solo en el navegador de quien las registró)
 function saveNovedades() {
+  if (typeof aaGuardarNovedades === 'function') return aaGuardarNovedades();
   try { localStorage.setItem('sc_novedades', JSON.stringify(SC.novedades)); } catch(e) {}
 }
 
@@ -9635,7 +9670,8 @@ function calcularValorNovedad() {
 
 function eliminarNovedad(id) {
   SC.novedades = SC.novedades.filter(n=>n.id!==id);
-  saveNovedades(); renderNovedadesPanel();
+  if (typeof aaBorrarNovedad === 'function') aaBorrarNovedad(id);
+  renderNovedadesPanel();
 }
 
 // ─── ENVÍO A SIIGO ────────────────────────────────────────────
@@ -11578,6 +11614,7 @@ async function loginConAuth(usuarioTxt, password, errorElId) {
   // Contraseña temporal asignada por RRHH: hay que cambiarla ya
   if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
   cargarAreasDB();
+  if (typeof aaCargarCompartidos === 'function') aaCargarCompartidos();
   if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
   return true;
 }
@@ -11598,6 +11635,7 @@ async function restaurarSesionAuth() {
     startApp();
     if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
     cargarAreasDB();
+    if (typeof aaCargarCompartidos === 'function') aaCargarCompartidos();
     if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
     return true;
   } catch(e) { guardarSesion(null); return false; }

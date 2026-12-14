@@ -189,7 +189,8 @@ const PV = { evals: [], actual: null, tab: 'pasos', cargado: false, error: null,
 // ─── Permisos ────────────────────────────────────────────────
 function pesvPuedeEditar() {
   const r = SC.user?.role;
-  return r === 'superadmin' || r === 'analista_rrhh' || r === 'lider_rrhh' || (typeof esLiderHSEQ === 'function' && esLiderHSEQ());
+  return r === 'superadmin' || r === 'analista_rrhh' || r === 'lider_rrhh' || (typeof esLiderHSEQ === 'function' && esLiderHSEQ())
+      || (r === 'lider_area' && typeof scTieneAcceso === 'function' && scTieneAcceso('pesv'));   // p. ej. área PESV
 }
 function pesvPuedeVer() { return pesvPuedeEditar() || ['gerencia', 'juridico'].includes(SC.user?.role); }
 window.pesvPuedeVer = pesvPuedeVer;

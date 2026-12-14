@@ -61,7 +61,9 @@ function sigAreas() {
     base.push({ key: 'area-' + a.id, nombre: a.name, icon: a.icon || '📁' });
   });
   if (sigVeTodo()) return base;
-  return base.filter(a => sigPuedeGestionar(a.key));
+  // Sus áreas (gestiona) + las que su área le permite consultar (solo lectura)
+  const lectura = typeof scAreasLectura === 'function' ? scAreasLectura().map(id => 'area-' + id) : [];
+  return base.filter(a => sigPuedeGestionar(a.key) || lectura.includes(a.key));
 }
 const sigAreaNombre = k => sigAreas().find(a => a.key === k)?.nombre || (SC.areas || []).find(a => 'area-' + a.id === k)?.name || k;
 const sigTipo = k => SIG_TIPOS.find(t => t.k === k) || SIG_TIPOS[SIG_TIPOS.length - 1];

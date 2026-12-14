@@ -86,7 +86,8 @@ function puedeGestionarHSEQ() {
 }
 // Ve el módulo HSEQ completo (gerencia y jurídica: solo lectura).
 function puedeVerHSEQ() {
-  return puedeGestionarHSEQ() || ['gerencia','juridico','ceo'].includes(SC.user?.role);
+  return puedeGestionarHSEQ() || ['gerencia','juridico','ceo'].includes(SC.user?.role)
+      || (typeof scTieneAcceso === 'function' && scTieneAcceso('hseq_lectura'));   // lectura por acceso del área
 }
 // Solo lectura dentro del módulo HSEQ
 function hseqSoloLectura() { return !puedeGestionarHSEQ(); }
