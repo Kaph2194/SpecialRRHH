@@ -49,10 +49,10 @@
       <!-- ── MODO EMPLEADO: cédula + contraseña ── -->
       <div id="login-emp-section">
         <p class="login-desc" style="margin-top:0;margin-bottom:18px">
-          Ingresa tu número de documento (o tu correo registrado) y tu contraseña.
+          Ingresa tu número de documento o tu correo personal registrado. Si eres líder, también puedes usar tu correo corporativo.
         </p>
         <div class="form-group">
-          <label class="form-label">Número de Documento o Correo</label>
+          <label class="form-label">Documento, correo personal o corporativo</label>
           <input class="form-input" id="login-cedula" placeholder="Ej: 1012345678 o tu@correo.com"
             autocomplete="username"
             style="font-size:16px;text-align:center;padding:13px"
@@ -1034,7 +1034,8 @@
         </div>
         <div class="form-group"><label class="form-label">Nombre Completo *</label><input class="form-input" id="em-name" placeholder="Nombre completo"></div>
         <div class="form-group"><label class="form-label">Cédula / Doc. Identidad *</label><input class="form-input" id="em-cedula" placeholder="Número de documento"></div>
-        <div class="form-group"><label class="form-label">Correo Electrónico</label><input class="form-input" id="em-email" type="email" placeholder="correo@empresa.com"></div>
+        <div class="form-group"><label class="form-label">Correo personal</label><input class="form-input" id="em-email" type="email" placeholder="nombre@gmail.com"></div>
+        <div class="form-group"><label class="form-label">Correo corporativo <span class="text-muted" style="font-weight:400">(opcional)</span></label><input class="form-input" id="em-email-corp" type="email" placeholder="nombre@specialcar.com.co"><div class="text-xs text-muted mt-1">Si es líder, también puede ingresar a la intranet con este correo.</div></div>
         <div class="form-group"><label class="form-label">Teléfono</label><input class="form-input" id="em-phone" placeholder="+57 300 000 0000"></div>
         <div class="form-group"><label class="form-label">Área *</label><select class="form-select" id="em-area" onchange="updateEmpPositions()"><option value="">Seleccionar área...</option></select></div>
         <div class="form-group"><label class="form-label">Cargo *</label><select class="form-select" id="em-cargo" onchange="empCargoOtro()"><option value="">Seleccionar cargo...</option></select>
@@ -2111,7 +2112,7 @@
     <div class="modal-body">
       <div class="info-box mb-3" style="font-size:12px">Solo puedes actualizar tus datos de contacto. Los datos laborales son administrados por RRHH.</div>
       <div class="form-group"><label class="form-label">Nombre Completo</label><input class="form-input" id="ep-name" placeholder="Tu nombre completo" disabled style="opacity:.6"></div>
-      <div class="form-group"><label class="form-label">Correo Electrónico</label><input class="form-input" id="ep-email" type="email" placeholder="correo@empresa.com"></div>
+      <div class="form-group"><label class="form-label">Correo personal</label><input class="form-input" id="ep-email" type="email" placeholder="nombre@gmail.com"></div>
       <div class="form-group"><label class="form-label">Teléfono</label><input class="form-input" id="ep-phone" placeholder="+57 300 000 0000"></div>
       <div class="form-group"><label class="form-label">Dirección de Residencia</label><input class="form-input" id="ep-dir" placeholder="Dirección"></div>
     </div>
@@ -2604,6 +2605,11 @@
           <div class="text-xs text-muted" style="word-break:break-all">Usuario: <span id="rst-correo">—</span></div>
         </div>
         <div id="rst-estado" class="mb-3"></div>
+        <div class="form-group">
+          <label class="form-label">Usuario de la cuenta</label>
+          <select class="form-select" id="rst-via"><option value="">Dejar el actual</option></select>
+          <div class="text-xs text-muted mt-1">Con cualquiera de sus datos puede entrar: documento o correo personal; el corporativo solo si es líder.</div>
+        </div>
         <div class="form-group">
           <label class="form-label">Contraseña (opcional)</label>
           <input class="form-input" id="rst-manual" type="text"
@@ -3121,14 +3127,14 @@ function handlePermDrop(e) {
 }
 </script>
 
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 <script src="periodos.js?v=1"></script>
-<script src="ficha_empleado.js?v=2"></script>
+<script src="ficha_empleado.js?v=3"></script>
 <script src="accesos_area.js?v=2"></script>
 <script src="hseq.js?v=5"></script>
 <script src="pendientes.js?v=2"></script>
 <script src="buzon.js?v=2"></script>
-<script src="password.js?v=3"></script>
+<script src="password.js?v=4"></script>
 <script src="disciplinarios_adjuntos.js?v=2"></script>
 <script src="notificaciones.js?v=8"></script>
 <script src="permisos_aclaraciones.js?v=1"></script>

@@ -241,6 +241,7 @@ function openRestablecerModal(empId) {
     (emp.email && emp.email.includes('@')) ? emp.email
       : String(emp.cedula || '').replace(/[.\s,]/g,'') + '@empleados.specialcar.com.co';
   document.getElementById('rst-manual').value = '';
+  pwOpcionesVia(emp, null);
   document.getElementById('rst-form').style.display = '';
   document.getElementById('rst-resultado').style.display = 'none';
   document.getElementById('rst-estado').innerHTML =
@@ -249,6 +250,21 @@ function openRestablecerModal(empId) {
   consultarEstadoCuenta(empId);
 }
 window.openRestablecerModal = openRestablecerModal;
+
+// Opciones de «Usuario de la cuenta»: documento, correo personal y,
+// solo si la cuenta es de un líder, correo corporativo.
+function pwOpcionesVia(emp, rolCuenta) {
+  const sel = document.getElementById('rst-via'); if (!sel) return;
+  const ced = String(emp.cedula || '').replace(/[.\s,-]/g, '');
+  const ops = [['', 'Dejar el actual']];
+  if (ced) ops.push(['cedula', 'Documento · ' + ced]);
+  if ((emp.email || '').includes('@')) ops.push(['personal', 'Correo personal · ' + emp.email]);
+  if ((emp.correoCorporativo || '').includes('@')) {
+    const lider = rolCuenta && rolCuenta !== 'empleado';
+    ops.push(['corporativo', 'Correo corporativo · ' + emp.correoCorporativo + (lider ? '' : ' (solo líderes)'), !lider]);
+  }
+  sel.innerHTML = ops.map(([v, t, off]) => `<option value="${v}" ${off ? 'disabled' : ''}>${pwEsc(t)}</option>`).join('');
+}
 
 async function consultarEstadoCuenta(empId) {
   const el = document.getElementById('rst-estado');
@@ -262,6 +278,8 @@ async function consultarEstadoCuenta(empId) {
       return;
     }
     const c = r.cuenta, p = r.perfil;
+    const empSel = SC.empleados.find(e => e.id === empId);
+    if (empSel) pwOpcionesVia(empSel, p?.rol || 'empleado');
     const avisos = [];
     if (!c.confirmada) avisos.push('la cuenta no está confirmada');
     if (!p) avisos.push('no tiene perfil asignado');
@@ -296,7 +314,8 @@ async function ejecutarRestablecer() {
   if (btn) { btn.disabled = true; btn.textContent = 'Restableciendo...'; }
   try {
     const r = await llamarFnPassword(
-      { accion:'restablecer', usuario: empId, emp_id: empId, password: manual || undefined }, true);
+      { accion:'restablecer', usuario: empId, emp_id: empId, password: manual || undefined,
+        via: document.getElementById('rst-via')?.value || undefined }, true);
 
     document.getElementById('rst-form').style.display = 'none';
     const res = document.getElementById('rst-resultado');
@@ -312,7 +331,7 @@ async function ejecutarRestablecer() {
       <div class="glass-card p-4 mb-3" style="border-left:4px solid var(--navy)">
         <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;letter-spacing:.5px;text-transform:uppercase">Usuario</div>
         <div style="font-family:monospace;font-size:16px;font-weight:700;color:var(--navy);word-break:break-all">${pwEsc(r.usuario||'')}</div>
-        <div class="text-xs text-muted mt-2">También puede entrar con su número de documento.</div>
+        <div class="text-xs text-muted mt-2">También puede entrar con su número de documento${(r.rol && r.rol !== 'empleado') ? ', su correo personal o su correo corporativo' : ' o su correo personal'}.</div>
       </div>
       <div class="glass-card p-4 mb-3" style="border-left:4px solid var(--blue)">
         <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;letter-spacing:.5px;text-transform:uppercase">Contraseña temporal</div>

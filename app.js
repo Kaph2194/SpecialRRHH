@@ -755,6 +755,7 @@ async function sbSaveEmpleado(emp) {
     vac_pendientes_importados:   emp.vacPendientesImportados||null,
     vac_fecha_limite:            emp.vacFechaLimite||null,
   };
+  if (emp.correoCorporativo !== undefined) row.correo_corporativo = emp.correoCorporativo || null;
   // UPSERT — inserta o actualiza en un solo request
   await sbFetch('empleados', 'POST', row, '', { 'Prefer': 'resolution=merge-duplicates,return=minimal' });
 }
@@ -1853,7 +1854,7 @@ function openAddEmpModal() {
   if(prev) prev.innerHTML = '📷';
   document.getElementById('modal-emp-title').textContent = 'Registrar Empleado';
   const stGroup = document.getElementById('em-status-group'); if(stGroup) stGroup.style.display='none';
-  ['em-name','em-cedula','em-email','em-phone','em-dir'].forEach(id => document.getElementById(id).value='');
+  ['em-name','em-cedula','em-email','em-email-corp','em-phone','em-dir'].forEach(id => { const x = document.getElementById(id); if (x) x.value=''; });
   document.getElementById('em-area').value='';
   document.getElementById('em-cargo').innerHTML='<option value="">Seleccionar cargo...</option>';
   const _co = document.getElementById('em-cargo-otro'); if (_co) { _co.value=''; _co.style.display='none'; }
@@ -1877,6 +1878,7 @@ function openEditEmpModal(empId) {
   document.getElementById('em-name').value = emp.name;
   document.getElementById('em-cedula').value = emp.cedula;
   document.getElementById('em-email').value = emp.email||'';
+  const _ec = document.getElementById('em-email-corp'); if (_ec) _ec.value = emp.correoCorporativo||'';
   document.getElementById('em-phone').value = emp.phone||'';
   document.getElementById('em-dir').value = emp.dir||'';
   document.getElementById('em-fecha').value = emp.fechaIngreso||'';
@@ -2046,6 +2048,8 @@ function saveEmpleado() {
   }
   const empresaId = document.getElementById('em-empresa').value;
   if (!name || !cedula || !areaId || !cargo || !empresaId) { showNotif('Completa los campos obligatorios', 'error'); return; }
+  const correoCorp = (document.getElementById('em-email-corp')?.value || '').trim().toLowerCase();
+  if (correoCorp && !correoCorporativoValido(correoCorp)) { showNotif('El correo corporativo debe ser del dominio de la empresa (no gmail, hotmail, etc.)', 'error'); return; }
 
   const statusVal = document.getElementById('em-status')?.value || 'activo';
 
@@ -2054,6 +2058,7 @@ function saveEmpleado() {
     const emp = SC.empleados.find(e => e.id === SC._editEmpId);
     if (emp) {
       emp.name = name; emp.cedula = cedula; emp.email = document.getElementById('em-email').value;
+      emp.correoCorporativo = correoCorp;
       emp.phone = document.getElementById('em-phone').value; emp.dir = document.getElementById('em-dir').value;
       emp.areaId = areaId; emp.cargo = cargo; emp.empresaId = empresaId;
       emp.fechaIngreso = document.getElementById('em-fecha').value;
@@ -2119,6 +2124,7 @@ function saveEmpleado() {
       id: newEmpId, name, cedula,
       tipoVinculacion: document.getElementById('em-tipo-vinculacion')?.value || 'directo',
       email: document.getElementById('em-email').value,
+      correoCorporativo: correoCorp,
       phone: document.getElementById('em-phone').value,
       areaId, cargo, empresaId,
       fechaIngreso: document.getElementById('em-fecha').value,
@@ -2287,7 +2293,8 @@ function renderEmpTab(tab) {
           <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:14px">Información Personal</div>
           ${infoRow('Nombre', escH(emp.name))}
           ${infoRow('Cédula', escH(emp.cedula))}
-          ${infoRow('Email', escH(emp.email||'—'))}
+          ${infoRow('Correo personal', escH(emp.email||'—'))}
+          ${infoRow('Correo corporativo', escH(emp.correoCorporativo||'—'))}
           ${infoRow('Teléfono', escH(emp.phone||'—'))}
           ${infoRow('Dirección', escH(emp.dir||'—'))}
         </div>
@@ -11420,6 +11427,16 @@ window.exportReporteriaCSV   = exportReporteriaCSV;
 
 // Correo interno para empleados que no tienen correo propio.
 const DOMINIO_INTERNO = 'empleados.specialcar.com.co';
+// Correo corporativo: dominio de la empresa, no un buzón personal
+// (misma lista que fn_correo_corporativo_valido en la base)
+const DOMINIOS_PERSONALES = ['gmail.com','hotmail.com','hotmail.es','outlook.com','outlook.es','live.com','live.com.mx',
+  'yahoo.com','yahoo.es','icloud.com','me.com','msn.com','aol.com','protonmail.com','proton.me'];
+function correoCorporativoValido(c) {
+  const t = String(c || '').trim().toLowerCase();
+  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(t) && !DOMINIOS_PERSONALES.includes(t.split('@')[1]);
+}
+window.correoCorporativoValido = correoCorporativoValido;
+
 function correoDeCedula(cedula) {
   return normalizeCedula(cedula) + '@' + DOMINIO_INTERNO;
 }
@@ -11623,10 +11640,31 @@ async function loginConAuth(usuarioTxt, password, errorElId) {
 
   guardarSesion(null);   // descartar cualquier sesión anterior
   SC.user = null;
-  // Probar cada correo posible (correo propio o interno por cédula)
-  let entro = false;
-  for (const correo of correosPosiblesLogin(usuarioTxt)) {
-    try { await authLogin(correo, password); entro = true; break; } catch(e) {}
+  // 1) Ingreso en el servidor: acepta cédula, correo personal o
+  //    (solo líderes) correo corporativo.
+  let entro = false, respaldo = false;
+  try {
+    const res = await fetch(`${SB_URL}/functions/v1/acceso-login`, {
+      method: 'POST',
+      headers: { 'apikey': SB_KEY, 'Authorization': `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ usuario: usuarioTxt, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.access_token) {
+      guardarSesion({
+        access_token: data.access_token, refresh_token: data.refresh_token,
+        expires_at: Date.now() + (data.expires_in || 3600) * 1000, user: data.user,
+      });
+      entro = true;
+    } else if (res.status === 401 || res.status === 429 || res.status === 400) {
+      mostrarError(data.error || 'Usuario o contraseña incorrectos.'); return false;
+    } else respaldo = true;   // función no desplegada o caída
+  } catch(e) { respaldo = true; }
+  // 2) Respaldo: probar cada correo posible desde el navegador
+  if (!entro && respaldo) {
+    for (const correo of correosPosiblesLogin(usuarioTxt)) {
+      try { await authLogin(correo, password); entro = true; break; } catch(e) {}
+    }
   }
   if (!entro) { mostrarError('Usuario o contraseña incorrectos.'); return false; }
 

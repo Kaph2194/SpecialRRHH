@@ -239,6 +239,7 @@ function feDesdeFila(r) {
     jefeInmediato: r.jefe_inmediato || '', jornada: r.jornada || '', horario: r.horario || '',
     contactoEmergenciaNombre: r.contacto_emergencia_nombre || '', contactoEmergenciaTel: r.contacto_emergencia_tel || '',
     contactoEmergenciaParentesco: r.contacto_emergencia_parentesco || '',
+    ...('correo_corporativo' in r ? { correoCorporativo: r.correo_corporativo || '' } : {}),
   };
 }
 
