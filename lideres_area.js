@@ -94,16 +94,32 @@ function laOtrasAreas(userId, areaId) {
   return { tit, enc };
 }
 
+// Correo que se muestra: el corporativo, o un aviso si solo tiene el personal
+function laCorreoTxt(r) {
+  const c = String(r.correo || '');
+  const corporativo = typeof lrCorreoValido === 'function' ? lrCorreoValido(c) : /@specialcar\.com\.co$/i.test(c);
+  if (corporativo) return '✉️ ' + laEsc(c);
+  return `<span style="color:#b45309" title="${laEsc(c)}">⚠️ Sin correo corporativo${c ? ' (tiene uno personal)' : ''}</span>`;
+}
+// Registrar el correo corporativo desde este módulo (perfiles.correo_corporativo;
+// el correo personal de la cuenta y de la ficha no se tocan)
+function laCorreo(userId, nombre) {
+  if (typeof lrPedirCorreo !== 'function') return;
+  lrPedirCorreo(userId, nombre);
+}
+window.laCorreo = laCorreo;
+
 function laTarjeta(a, e) {
   const g = laGestiona();
   const persona = (r, extra = '') => {
     const o = laOtrasAreas(r.user_id, a.id);
     const otras = [...o.tit.map(id => laAreaTxt(id)), ...o.enc.map(id => laAreaTxt(id) + ' (encargo)')];
     return `<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #eef1f7;font-size:12px;flex-wrap:wrap">
-      <div style="flex:1;min-width:140px"><b>${extra}${laEsc(r.nombre)}</b><div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis">${laEsc(r.correo || '')}</div>
+      <div style="flex:1;min-width:140px"><b>${extra}${laEsc(r.nombre)}</b><div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis">${laCorreoTxt(r)}</div>
         ${otras.length ? `<div class="text-xs" style="color:#4f46e5">También lidera: ${laEsc(otras.join(' · '))}</div>` : ''}</div>
       ${r.encargado ? '<span class="vz-chip c-purple">Encargado</span>' : ''}
       ${r.ausencia ? `<span class="vz-chip c-amber">${LA_MOTIVO[r.ausencia] || laEsc(r.ausencia)}${r.ausencia_hasta ? ' · hasta ' + laFecha(r.ausencia_hasta) : ''}</span>` : ''}
+      ${g && r.user_id ? `<button class="btn btn-ghost btn-sm" title="Registrar o cambiar su correo corporativo (no modifica su correo personal)" onclick="laCorreo('${laEsc(r.user_id)}','${laEsc(String(r.nombre || '').replace(/'/g, ''))}')">✉️</button>` : ''}
       ${g ? (r.tipo === 'titular'
         ? `<button class="btn btn-ghost btn-sm" title="Quitar como líder de esta área" onclick="laQuitarTitular('${r.user_id}','${a.id}')">✕</button>`
         : `<button class="btn btn-ghost btn-sm" title="Subir" onclick="laMover('${r.ref_id}',-1)">↑</button><button class="btn btn-ghost btn-sm" title="Bajar" onclick="laMover('${r.ref_id}',1)">↓</button><button class="btn btn-ghost btn-sm" title="Quitar suplente" onclick="laQuitarSuplente('${r.ref_id}')">✕</button>`) : ''}
