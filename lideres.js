@@ -139,7 +139,7 @@ function lrElegir(id) {
       <span style="flex:1"></span>
       <button class="btn btn-ghost" onclick="lrCerrar()">Más tarde</button>
       <button class="btn btn-primary" id="lr-btn" onclick="lrAsignar('${t.id}')">👤 Asignar como líder</button></div>
-    <div class="text-xs text-muted" style="margin-top:10px">Si la persona aún no tiene cuenta de acceso, créala desde su ficha de empleado: la tarea queda pendiente hasta que se asigne el líder.</div>`, 640);
+    <div class="text-xs text-muted" style="margin-top:10px">Si la persona aún no tiene cuenta de acceso, créala desde su ficha de empleado con el botón «🔑 Crear cuenta de acceso»: la tarea queda pendiente hasta que se asigne el líder.</div>`, 640);
 }
 window.lrElegir = lrElegir;
 function lrFiltrarOpciones(q) { q = q.toLowerCase(); document.querySelectorAll('#lr-emp option').forEach(o => { o.hidden = !o.dataset.txt.includes(q); }); }

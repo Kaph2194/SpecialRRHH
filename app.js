@@ -161,23 +161,18 @@ function handlePortalDocUpload(e, tipoId) {
 function triggerFotoUpload() {
   document.getElementById('foto-input')?.click();
 }
-function handleFotoUpload(e) {
+async function handleFotoUpload(e) {
   const file = e.target.files[0];
   if (!file) return;
-  if (!file.type.startsWith('image/')) { showNotif('Solo se aceptan imágenes', 'error'); return; }
-  const reader = new FileReader();
-  reader.onload = ev => {
-    const empId = SC.user?.empId;
-    const emp = SC.empleados.find(x => x.id === empId);
-    if (emp) {
-      emp.fotoData = ev.target.result;
-      // Update sidebar avatar
-      document.getElementById('sf-avatar').innerHTML = `<img src="${ev.target.result}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
-      showNotif('Foto de perfil actualizada ✅');
-      renderPortal('perfil');
-    }
-  };
-  reader.readAsDataURL(file);
+  // ficha_empleado.js: reduce la imagen y la guarda en la base (antes solo quedaba en memoria)
+  const ok = typeof fichaGuardarFoto === 'function' ? await fichaGuardarFoto(file, SC.user?.empId) : false;
+  e.target.value = '';
+  if (!ok) return;
+  const emp = SC.empleados.find(x => x.id === SC.user?.empId);
+  const av = document.getElementById('sf-avatar');
+  if (emp?.fotoData && av) av.innerHTML = `<img src="${emp.fotoData}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
+  showNotif('Foto de perfil actualizada ✅');
+  renderPortal('perfil');
 }
 // ═══════════════════════════════════════════════════════════
 // SPECIAL CAR · HR PLATFORM · app.js
@@ -625,6 +620,8 @@ function dbToEmp(r) {
     subsidioTransporte: r.subsidio_transporte ?? true,
     dotacion:        r.dotacion ?? true,
     areaFisica:      r.area_fisica||'',
+    // Datos personales y de emergencia (ficha_empleado.js)
+    ...(typeof feDesdeFila === 'function' ? feDesdeFila(r) : {}),
   };
 }
 function dbToPerm(r) {
@@ -1704,7 +1701,8 @@ function renderEmpleados() {
     if (q  && !e.name.toLowerCase().includes(q) && !(e.cedula||'').includes(q) && !(e.cargo||'').toLowerCase().includes(q)) return false;
     if (fa && String(e.areaId) !== fa) return false;
     if (fe && e.empresaId !== fe) return false;
-    if (fs && (e.status||'activo') !== fs) return false;
+    if (fs === 'ficha_incompleta') { if (e.status === 'retirado' || typeof fichaIncompleta !== 'function' || !fichaIncompleta(e)) return false; }
+    else if (fs && (e.status||'activo') !== fs) return false;
     if (fv && (e.tipoVinculacion||'directo') !== fv) return false;
     return true;
   });
@@ -1793,6 +1791,7 @@ function renderEmpleados() {
         <div class="flex justify-between text-xs text-muted mb-1"><span>Carpeta de vida</span><span>${docCount}/${reqCount} docs</span></div>
         <div class="carpeta-progress"><div class="cp-bar"><div class="cp-fill" style="width:${pct}%"></div></div><span class="cp-label">${pct}%</span></div>
       </div>
+      ${typeof fichaChipLista === 'function' ? fichaChipLista(e) : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <span class="text-xs" style="background:rgba(17,31,77,.07);padding:3px 8px;border-radius:99px;color:var(--navy)">
           🏖 <strong>${vacInfo.diasDisponibles}</strong> días vac. disponibles
@@ -1871,7 +1870,10 @@ function openEditEmpModal(empId) {
   };
   Object.entries(campos).forEach(([id, val]) => {
     const el = document.getElementById(id);
-    if (el) el.value = val||'';
+    if (!el) return;
+    // Si el valor guardado no está en la lista (p. ej. un banco poco común), se agrega para no perderlo
+    if (el.tagName === 'SELECT' && val && ![...el.options].some(o => o.value === String(val))) el.add(new Option(String(val), String(val)));
+    el.value = val||'';
   });
   const chkSubsidio = document.getElementById('em-subsidio');
   if (chkSubsidio) chkSubsidio.checked = emp.subsidioTransporte ?? true;
@@ -2227,6 +2229,7 @@ function renderEmpTab(tab) {
     const permsEmp= SC.permisos.filter(p=>p.empId===emp.id);
     const discEmp = SC.disciplinarios.filter(d=>d.empId===emp.id);
     content.innerHTML = `
+      <div id="emp-completitud"></div>
       <div class="two-col mb-4">
         <div class="glass-card p-5">
           <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:14px">Información Personal</div>
@@ -2305,6 +2308,8 @@ function renderEmpTab(tab) {
       ${buildPerfilCargoEmpHTML(emp)}`;
     // Periodos laborados (periodos.js): periodo actual + anteriores (reingresos)
     if (typeof empPeriodosRender === 'function') empPeriodosRender(emp);
+    // Completitud de la ficha y datos personales (ficha_empleado.js)
+    if (typeof fichaRenderCompletitud === 'function') fichaRenderCompletitud(emp);
   }
   else if (tab === 'carpeta') { renderCarpetaVida(emp, content); }
   else if (tab === 'contratos') {
@@ -6686,7 +6691,12 @@ function renderPerfilesCargo() {
       if (!todosLosCargos.includes(p)) todosLosCargos.push(p);
     });
   });
-  todosLosCargos.sort();
+  // Más los cargos reales de los colaboradores activos (pueden no estar en el catálogo del área)
+  SC.empleados.forEach(e => {
+    const c = (e.cargo||'').trim();
+    if (c && e.status !== 'retirado' && !todosLosCargos.includes(c)) todosLosCargos.push(c);
+  });
+  todosLosCargos.sort((a,b) => a.localeCompare(b, 'es'));
 
   const el = document.getElementById('view-perfiles-cargo');
   if (!el) return;
@@ -6964,6 +6974,8 @@ function savePerfilCargo() {
     return;
   }
   savePerfilesCargo();
+  // Se comparte en la base (ficha_empleado.js); si falla, sbFetch ya avisa
+  if (typeof guardarPerfilCargoDB === 'function') guardarPerfilCargoDB(_cargoEditando);
   closeModal('modal-perfil-cargo');
   showNotif('✅ Perfil de "' + _cargoEditando + '" guardado');
   renderPerfilesCargo();
@@ -8549,7 +8561,7 @@ function buildPerfilCargoEmpHTML(emp) {
   // Solo visible para roles admin
   if (SC.user?.role === 'empleado') return '';
   if (SC.user?.role === 'gerencia') return '';  // gerencia puede ver solo lectura si se quiere habilitar
-  const perfil = SC.perfilesCargo[emp.cargo];
+  const perfil = SC.perfilesCargo[emp.cargo] || SC.perfilesCargo[(emp.cargo||'').trim()];
   if (!perfil) {
     return `<div class="glass-card p-4 mt-4" style="border-left:4px solid #e5e7eb">
       <div style="display:flex;justify-content:space-between;align-items:center">
@@ -9051,7 +9063,10 @@ function handleDocEmpDrop(e) { e.preventDefault(); const f=e.dataTransfer.files[
 // ─── MODALS ───────────────────────────────────────────────
 function openModal(id) { document.getElementById(id)?.classList.add('open'); }
 function closeModal(id) { document.getElementById(id)?.classList.remove('open'); }
-document.addEventListener('click', e => { if (e.target.classList.contains('modal-overlay')) closeModal(e.target.id); });
+document.addEventListener('click', e => {
+  // Los modales obligatorios (contraseña, foto) no se cierran con un clic afuera
+  if (e.target.classList.contains('modal-overlay') && !e.target.dataset.obligatorio && e.target.id !== 'modal-password-obligatorio') closeModal(e.target.id);
+});
 
 // ─── NOTIFICATIONS ────────────────────────────────────────
 var notifTimer;
@@ -11479,6 +11494,7 @@ async function loginConAuth(usuarioTxt, password, errorElId) {
   registrarAuditoria('login', 'sesion', perfil.id, perfil.roleName);
   startApp();
   // Contraseña temporal asignada por RRHH: hay que cambiarla ya
+  if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
   if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
   return true;
 }
@@ -11497,6 +11513,7 @@ async function restaurarSesionAuth() {
     if (!perfil) { guardarSesion(null); return false; }
     SC.user = perfil;
     startApp();
+    if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
     if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
     return true;
   } catch(e) { guardarSesion(null); return false; }
