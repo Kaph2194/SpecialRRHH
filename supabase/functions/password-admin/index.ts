@@ -66,20 +66,35 @@ function claveTemporal(): string {
   return out;   // ABCD-2345-EFGH
 }
 
-// Busca la ficha del empleado por cédula o por correo
+type Emp = { id: string; name: string; cedula?: string; email?: string; correo_corporativo?: string; status?: string };
+const CAMPOS_EMP = 'id,name,cedula,email,correo_corporativo,status';
+
+// Busca la ficha del empleado por cédula, correo o id
 async function buscarEmpleado(txt: string) {
   const t = String(txt ?? '').trim();
   if (!t) return null;
   if (t.includes('@')) {
+    if (/[,()\s]/.test(t)) return null;
     const { data } = await admin.from('empleados')
-      .select('id,name,cedula,email,status').ilike('email', t).limit(5);
+      .select(CAMPOS_EMP).or(`email.ilike.${t},correo_corporativo.ilike.${t}`).limit(5);
     return (data ?? []).find(e => e.status === 'activo') ?? (data ?? [])[0] ?? null;
   }
   const ced = normCedula(t);
   const { data } = await admin.from('empleados')
-    .select('id,name,cedula,email,status').limit(2000);
+    .select(CAMPOS_EMP).limit(2000);
   const cands = (data ?? []).filter(e => normCedula(e.cedula) === ced);
   return cands.find(e => e.status === 'activo') ?? cands[0] ?? null;
+}
+
+// Para RRHH/superadmin: la app manda el id interno de la ficha (e…).
+// Se busca primero por ese id; si no aparece, por cédula o correo.
+async function empleadoDeAdmin(body: Record<string, unknown>) {
+  const id = String(body.emp_id ?? '').trim();
+  if (id) {
+    const { data } = await admin.from('empleados').select(CAMPOS_EMP).eq('id', id).maybeSingle();
+    if (data) return data;
+  }
+  return await buscarEmpleado(String(body.usuario ?? body.emp_id ?? ''));
 }
 
 // Correos con los que podría existir la cuenta de ese empleado
@@ -90,6 +105,18 @@ function correosDe(emp: { email?: string; cedula?: string }): string[] {
   const ced = normCedula(emp.cedula ?? '');
   if (ced) lista.push(`${ced}@${DOMINIO}`);
   return [...new Set(lista)];
+}
+
+// La cuenta de un empleado: primero por su perfil (sirve aunque la
+// cuenta use el correo corporativo), luego por los correos posibles
+async function cuentaDeEmpleado(emp: Emp) {
+  const { data: perfiles } = await admin.from('perfiles').select('user_id').eq('emp_id', emp.id).limit(3);
+  for (const p of perfiles ?? []) {
+    const { data } = await admin.auth.admin.getUserById(p.user_id);
+    if (data?.user) return data.user;
+  }
+  const extra = String(emp.correo_corporativo ?? '').trim().toLowerCase();
+  return await buscarCuenta([...correosDe(emp), ...(extra.includes('@') ? [extra] : [])]);
 }
 
 async function buscarCuenta(correos: string[]) {
@@ -148,9 +175,11 @@ Deno.serve(async (req) => {
       const emp = await buscarEmpleado(String(body.usuario ?? ''));
       if (!emp || emp.status !== 'activo') return json(RESPUESTA_GENERICA, 200, origen);
 
-      const correos = correosDe(emp);
-      const propio  = correos.find(c => !c.endsWith(`@${DOMINIO}`));
-      const cuenta  = await buscarCuenta(correos);
+      const cuenta  = await cuentaDeEmpleado(emp);
+      const correoCuenta = String(cuenta?.email ?? '').toLowerCase();
+      // El enlace va al correo real de la cuenta (personal o corporativo)
+      const propio  = correoCuenta && !correoCuenta.endsWith(`@${DOMINIO}`)
+        ? correoCuenta : correosDe(emp).find(c => !c.endsWith(`@${DOMINIO}`));
 
       // No duplicar solicitudes abiertas del mismo empleado
       const { data: abiertas } = await admin.from('solicitudes_password')
@@ -160,7 +189,7 @@ Deno.serve(async (req) => {
       const hoy = new Date().toISOString().split('T')[0];
 
       // Con correo real y cuenta existente: enlace de recuperación
-      if (propio && cuenta) {
+      if (propio && cuenta && propio === correoCuenta) {
         const { error } = await admin.auth.resetPasswordForEmail(propio, {
           redirectTo: SITIO,
         });
@@ -203,10 +232,10 @@ Deno.serve(async (req) => {
   // ESTADO · diagnóstico de la cuenta de un empleado
   // ───────────────────────────────────────────────────────────
   if (accion === 'estado') {
-    const emp = await buscarEmpleado(String(body.usuario ?? body.emp_id ?? ''));
+    const emp = await empleadoDeAdmin(body);
     if (!emp) return json({ error: 'No se encontró la ficha del colaborador' }, 404, origen);
     const correos = correosDe(emp);
-    const cuenta  = await buscarCuenta(correos);
+    const cuenta  = await cuentaDeEmpleado(emp);
     let perfilEmp = null;
     if (cuenta) {
       const { data } = await admin.from('perfiles')
@@ -217,7 +246,7 @@ Deno.serve(async (req) => {
     return json({
       ok: true,
       empleado: { id: emp.id, nombre: emp.name, cedula: emp.cedula,
-                  correo: emp.email, status: emp.status },
+                  correo: emp.email, correo_corporativo: emp.correo_corporativo ?? null, status: emp.status },
       correos_posibles: correos,
       cuenta: cuenta ? {
         id: cuenta.id, correo: cuenta.email,
@@ -234,7 +263,7 @@ Deno.serve(async (req) => {
   // fuera de la migración).
   // ───────────────────────────────────────────────────────────
   if (accion === 'restablecer') {
-    const emp = await buscarEmpleado(String(body.usuario ?? body.emp_id ?? ''));
+    const emp = await empleadoDeAdmin(body);
     if (!emp) return json({ error: 'No se encontró la ficha del colaborador' }, 404, origen);
 
     // El admin puede fijar la clave; si no, se genera una
@@ -247,12 +276,41 @@ Deno.serve(async (req) => {
     const correos = correosDe(emp);
     const ced     = normCedula(emp.cedula);
     const meta    = { rol: 'empleado', emp_id: emp.id, cedula: ced, nombre: emp.name };
-    let cuenta    = await buscarCuenta(correos);
+    let cuenta    = await cuentaDeEmpleado(emp);
     let creada    = false;
+
+    // ¿Con qué dato queda la cuenta? cédula, correo personal o corporativo (solo líderes)
+    const via = String(body.via ?? '');
+    let destino: string | null = null;
+    if (via === 'cedula') {
+      if (!ced) return json({ error: 'La ficha no tiene número de documento' }, 400, origen);
+      destino = `${ced}@${DOMINIO}`;
+    } else if (via === 'personal') {
+      destino = String(emp.email ?? '').trim().toLowerCase();
+      if (!destino.includes('@')) return json({ error: 'La ficha no tiene correo personal registrado' }, 400, origen);
+    } else if (via === 'corporativo') {
+      destino = String(emp.correo_corporativo ?? '').trim().toLowerCase();
+      if (!destino.includes('@')) return json({ error: 'La ficha no tiene correo corporativo registrado' }, 400, origen);
+      let rolCuenta = 'empleado';
+      if (cuenta) {
+        const { data: pc } = await admin.from('perfiles').select('rol').eq('user_id', cuenta.id).maybeSingle();
+        rolCuenta = pc?.rol ?? 'empleado';
+      }
+      if (rolCuenta === 'empleado') {
+        return json({ error: 'El acceso con correo corporativo es solo para líderes. Asígnalo primero como líder de área.' }, 400, origen);
+      }
+    }
+    if (destino && destino !== String(cuenta?.email ?? '').toLowerCase()) {
+      const otra = await buscarCuenta([destino]);
+      if (otra && otra.id !== cuenta?.id) {
+        return json({ error: `Ya existe otra cuenta con ${destino}. Revisa la ficha o usa otra opción.` }, 409, origen);
+      }
+    }
 
     if (cuenta) {
       const { error } = await admin.auth.admin.updateUserById(cuenta.id, {
         password: nueva,
+        ...(destino && destino !== String(cuenta.email ?? '').toLowerCase() ? { email: destino } : {}),
         email_confirm: true,
         // sin tocar el rol que ya tenga la cuenta
         user_metadata: { ...(cuenta.user_metadata ?? {}), emp_id: meta.emp_id, cedula: meta.cedula, nombre: meta.nombre },
@@ -260,7 +318,7 @@ Deno.serve(async (req) => {
       if (error) return json({ error: error.message }, 400, origen);
     } else {
       const { data, error } = await admin.auth.admin.createUser({
-        email: correos[0], password: nueva, email_confirm: true, user_metadata: meta,
+        email: destino ?? correos[0], password: nueva, email_confirm: true, user_metadata: meta,
       });
       if (error) return json({ error: error.message }, 400, origen);
       cuenta = data.user; creada = true;
@@ -297,9 +355,10 @@ Deno.serve(async (req) => {
       entidad: 'cuenta_acceso', entidad_id: emp.id, detalle: emp.name,
     }).then(() => {}, () => {});   // si la tabla no existe, no interrumpe
 
+    const { data: prFinal } = await admin.from('perfiles').select('rol').eq('user_id', cuenta!.id).maybeSingle();
     return json({
-      ok: true, creada,
-      usuario: correos[0],
+      ok: true, creada, rol: prFinal?.rol ?? 'empleado',
+      usuario: destino ?? cuenta?.email ?? correos[0],
       password: nueva,
       empleado: emp.name,
       mensaje: creada
