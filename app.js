@@ -607,6 +607,7 @@ function dbToEmp(r) {
     docs: r.docs||{}, contratos: r.contratos||[],
     nomina: r.nomina||[], extractos: r.extractos||[],
     fechaRetiro: r.fecha_retiro||null,
+    motivoRetiro: r.motivo_retiro||'',
     fotoData: r.foto_data||null,
     // docs: el campo jsonb en Supabase ya contiene driveFileId y driveUrl por doc
     // Seguridad Social
@@ -737,6 +738,7 @@ async function sbSaveEmpleado(emp) {
     nomina:    (emp.nomina||[]).map(n  => { const x={...n}; delete x.fileData; return x; }),
     extractos: (emp.extractos||[]).map(e => { const x={...e}; delete x.fileData; return x; }),
     fecha_retiro: emp.fechaRetiro||null,
+    motivo_retiro: emp.status === 'retirado' ? (emp.motivoRetiro||null) : null,
     foto_data:    emp.fotoData||null,
     eps:           emp.eps||null,
     afp:           emp.afp||null,
@@ -2174,7 +2176,7 @@ function openEmpleadoDetail(empId) {
           <span class="empresa-chip" style="background:${empresa?.color||'var(--navy)'}20;border-color:${empresa?.color||'var(--navy)'}40;color:${empresa?.color||'var(--navy)'}">${escH(empresa?.name||'—')}</span>
           <span class="badge badge-grey">📅 ${emp.fechaIngreso}</span>
           <span class="badge badge-grey">Contrato: ${emp.contratoTipo}</span>
-          <span class="badge badge-green">Activo</span>
+          ${emp.status === 'retirado' ? `<span class="badge badge-red">Retirado${emp.fechaRetiro ? ' · ' + escH(emp.fechaRetiro) : ''}</span>` : '<span class="badge badge-green">Activo</span>'}
         </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -2266,6 +2268,7 @@ function renderEmpTab(tab) {
           ${infoRow('Número de Cuenta', emp.numeroCuenta ? '<span style="font-family:monospace;letter-spacing:1px">'+emp.numeroCuenta+'</span>' : '—')}
         </div>
       </div>
+      <div id="emp-periodos" class="mb-4"></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px">
         <div class="stat-card" style="padding:14px;border-left:4px solid var(--navy);cursor:pointer" onclick="empTab('vacaciones',document.querySelector('#emp-tabs .tab:nth-child(7)'))">
           <div class="stat-icon">🏖</div>
@@ -2300,6 +2303,8 @@ function renderEmpTab(tab) {
         </div>` : ''}
       </div>
       ${buildPerfilCargoEmpHTML(emp)}`;
+    // Periodos laborados (periodos.js): periodo actual + anteriores (reingresos)
+    if (typeof empPeriodosRender === 'function') empPeriodosRender(emp);
   }
   else if (tab === 'carpeta') { renderCarpetaVida(emp, content); }
   else if (tab === 'contratos') {
