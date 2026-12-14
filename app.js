@@ -691,7 +691,7 @@ function dbToCand(r) {
     areaId: r.area_id, cargo: r.cargo||'', empresaId: r.empresa_id||'',
     status: r.status||'pendiente', exp: r.exp||'', score: r.score||null,
     notes: r.notes||'', date: r.fecha||'',
-    evaluation: null, cvData: null, cvName: null,
+    evaluation: r.evaluacion || null, evaluadoPor: r.evaluado_por || '', cvData: null, cvName: r.cv_name || null,
   };
 }
 function dbToBodega(r) {
@@ -832,6 +832,7 @@ async function sbSaveCand(c) {
     area_id:c.areaId||null, cargo:c.cargo||'', empresa_id:c.empresaId||null,
     status:c.status||'pendiente', exp:c.exp||'', score:c.score||null,
     notes:c.notes||'', fecha:c.date||'',
+    ...(c.evaluation ? { evaluacion: c.evaluation, evaluado_por: c.evaluadoPor || SC.user?.name || '', evaluado_at: new Date().toISOString() } : {}),
   };
   await sbFetch('candidatos','POST',row,'',{'Prefer':'resolution=merge-duplicates,return=minimal'});
 }
@@ -1193,7 +1194,7 @@ function esSoloLiderHSEQ() {
 window.esSoloLiderHSEQ = esSoloLiderHSEQ;
 // Solo RRHH y superadmin editan o eliminan documentos de la bodega
 function puedeEditarBodega() { return esRRHHoAdmin(); }
-function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ(); }
+function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ() || (typeof scTieneAcceso === 'function' && scTieneAcceso('bodega')); }
 window.esLiderHSEQ      = esLiderHSEQ;
 window.puedeEditarBodega= puedeEditarBodega;
 window.puedeSubirBodega = puedeSubirBodega;
@@ -1313,6 +1314,10 @@ function buildSidebar() {
       addNavSep(nav, 'DOCUMENTOS');
       addNavItem(nav, '🗄', 'Bodega Documental', 'bodega');
       if (typeof agregarNavHSEQ === 'function') agregarNavHSEQ(nav);
+    } else if (typeof scTieneAcceso === 'function') {
+      // Accesos que da su área (p. ej. PESV): bodega y HSEQ en lectura (PESV y KPI salen en «Sistema de gestión»)
+      if (scTieneAcceso('bodega')) { addNavSep(nav, 'DOCUMENTOS'); addNavItem(nav, '🗄', 'Bodega Documental', 'bodega'); }
+      if (scTieneAcceso('hseq_lectura') && typeof agregarNavHSEQ === 'function') agregarNavHSEQ(nav);
     }
     if (typeof agregarNavBuzon === 'function') agregarNavBuzon(nav);
     if (typeof agregarNavComites === 'function') agregarNavComites(nav);
@@ -1430,6 +1435,12 @@ function showView(viewId) {
     const vistasHSEQ = ['portal','portal-retirado','bodega','hseq','comite-copasst','comite-cocolab','buzon','pesv','biblioteca','delegaciones','sgd'];
     if (esSoloLiderHSEQ()) permitidas = vistasHSEQ;
     else if (esLiderHSEQ()) permitidas = [...new Set([...permitidas, ...vistasHSEQ])];
+    // Accesos adicionales que da su área (accesos_area.js)
+    if (typeof scTieneAcceso === 'function') {
+      if (scTieneAcceso('pesv')) permitidas.push('pesv');
+      if (scTieneAcceso('bodega')) permitidas.push('bodega');
+      if (scTieneAcceso('hseq_lectura')) permitidas.push('hseq');
+    }
     // Vista no permitida: a la primera de su menú (el líder solo de HSEQ no tiene "Empleados")
     if (!permitidas.includes(viewId)) viewId = permitidas.includes('empleados') ? 'empleados' : permitidas[0];
   }
@@ -1533,7 +1544,7 @@ function setupBodegaActions(el) {
   if (puedeSubirBodega()) {
     if (btn) btn.style.display = '';
     el.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openModal('modal-add-doc-bodega')">+ Subir Documento</button>`;
-    if (esLiderHSEQ()) {
+    if (!esRRHHoAdmin()) {
       el.innerHTML += '<span class="text-xs text-muted" style="margin-left:8px">Puedes cargar documentos; la edición y eliminación la realiza RRHH.</span>';
     }
   } else {
@@ -1590,13 +1601,36 @@ function populateSelects() {
   TIPOS_DOC_EMPLEADO.forEach(t => deTipo.insertAdjacentHTML('beforeend', `<option value="${t.id}">${escH(t.name)}${t.req?' *':''}</option>`));
 }
 
-function updateEmpPositions() {
-  const aId = parseInt(document.getElementById('em-area').value);
-  const area = SC.areas.find(a => a.id === aId);
-  const sel = document.getElementById('em-cargo');
-  sel.innerHTML = '<option value="">Seleccionar cargo...</option>';
-  if (area) area.positions.forEach(p => sel.insertAdjacentHTML('beforeend', `<option value="${p}">${p}</option>`));
+// Cargos de un área: los del catálogo del área + los que ya tienen sus colaboradores
+function cargosDeArea(areaId) {
+  const area = SC.areas.find(a => String(a.id) === String(areaId));
+  const vistos = new Set(), lista = [];
+  const add = c => { const t = String(c || '').trim(); if (t && !vistos.has(t.toLowerCase())) { vistos.add(t.toLowerCase()); lista.push(t); } };
+  (area?.positions || []).forEach(add);
+  SC.empleados.filter(e => String(e.areaId) === String(areaId) && e.status !== 'retirado').map(e => e.cargo).sort().forEach(add);
+  return lista;
 }
+// Llena el select de cargos; "actual" se agrega si no está (al editar nunca se pierde el cargo)
+function updateEmpPositions(actual) {
+  const aId = document.getElementById('em-area').value;
+  const sel = document.getElementById('em-cargo');
+  const lista = aId ? cargosDeArea(aId) : [];
+  if (actual && !lista.some(c => c.toLowerCase() === String(actual).trim().toLowerCase())) lista.unshift(String(actual).trim());
+  sel.innerHTML = '<option value="">Seleccionar cargo...</option>' +
+    lista.map(p => `<option value="${escH(p)}">${escH(p)}</option>`).join('') +
+    (aId ? '<option value="__otro__">➕ Otro cargo…</option>' : '');
+  if (actual) sel.value = lista.find(c => c.toLowerCase() === String(actual).trim().toLowerCase()) || '';
+  empCargoOtro();
+}
+function empCargoOtro() {
+  const sel = document.getElementById('em-cargo'), inp = document.getElementById('em-cargo-otro');
+  if (!inp) return;
+  const otro = sel?.value === '__otro__';
+  inp.style.display = otro ? '' : 'none';
+  if (otro) setTimeout(() => inp.focus(), 50); else inp.value = '';
+}
+window.empCargoOtro = empCargoOtro;
+window.cargosDeArea = cargosDeArea;
 
 function updateCandPositions() {
   const aId = parseInt(document.getElementById('c-area').value);
@@ -1819,6 +1853,7 @@ function openAddEmpModal() {
   ['em-name','em-cedula','em-email','em-phone','em-dir'].forEach(id => document.getElementById(id).value='');
   document.getElementById('em-area').value='';
   document.getElementById('em-cargo').innerHTML='<option value="">Seleccionar cargo...</option>';
+  const _co = document.getElementById('em-cargo-otro'); if (_co) { _co.value=''; _co.style.display='none'; }
   document.getElementById('em-empresa').value='';
   document.getElementById('em-salario').value='';
   document.getElementById('em-contrato-tipo').value='indefinido';
@@ -1846,8 +1881,7 @@ function openEditEmpModal(empId) {
   document.getElementById('em-salario').value = emp.salario||'';
   // Set area/cargo/empresa
   document.getElementById('em-area').value = emp.areaId||'';
-  updateEmpPositions();
-  setTimeout(() => { document.getElementById('em-cargo').value = emp.cargo||''; }, 50);
+  updateEmpPositions(emp.cargo);
   document.getElementById('em-empresa').value = emp.empresaId||'';
   // Cargar tipo vinculación y fecha retiro
   const tvEl = document.getElementById('em-tipo-vinculacion');
@@ -1993,7 +2027,20 @@ function saveEmpleado() {
   const name = document.getElementById('em-name').value.trim();
   const cedula = document.getElementById('em-cedula').value.trim();
   const areaId = parseInt(document.getElementById('em-area').value);
-  const cargo = document.getElementById('em-cargo').value;
+  let cargo = document.getElementById('em-cargo').value;
+  // "Otro cargo…": se toma lo escrito y se agrega al catálogo del área
+  const cargoNuevo = cargo === '__otro__';
+  if (cargoNuevo) {
+    cargo = (document.getElementById('em-cargo-otro')?.value || '').trim().replace(/\s+/g, ' ');
+    if (!cargo) { showNotif('Escribe el nombre del nuevo cargo', 'error'); return; }
+    const ya = cargosDeArea(areaId).find(c => c.toLowerCase() === cargo.toLowerCase());
+    if (ya) cargo = ya;
+    else sbFetch('rpc/areas_agregar_cargo', 'POST', { p_id: areaId, p_cargo: cargo }).then(r => {
+      if (r === null) return;
+      const a = SC.areas.find(x => String(x.id) === String(areaId));
+      if (a && !(a.positions||[]).includes(cargo)) a.positions = [...(a.positions||[]), cargo];
+    });
+  }
   const empresaId = document.getElementById('em-empresa').value;
   if (!name || !cedula || !areaId || !cargo || !empresaId) { showNotif('Completa los campos obligatorios', 'error'); return; }
 
@@ -2637,8 +2684,8 @@ function saveVacaciones() {
       return;
     }
   }
-  const dias = calcDiasHabilesVac(inicio, fin);
-  if (dias < 1) { showNotif('El período seleccionado no tiene días hábiles (solo domingos/festivos)', 'error'); return; }
+  const dias = calcDiasHabilesVac(inicio, fin, ctx.empId);
+  if (dias < 1) { showNotif('El período seleccionado no tiene días laborales del colaborador (solo descansos/festivos)', 'error'); return; }
   const diasCalendario = calcDias(inicio, fin);
   // No exceder los días disponibles
   const vInfo = calcVacInfo(SC.empleados.find(e => e.id === ctx.empId));
@@ -3723,6 +3770,8 @@ function saveEvaluation() {
   c.score = calcScore();
   c.notes = document.getElementById('eval-notes').value;
   c.status = document.getElementById('eval-status')?.value || c.status;
+  c.evaluadoPor = SC.user?.name || '';
+  sbSaveCand(c);   // antes solo quedaba en memoria y se perdía al recargar
   showNotif(`Evaluación guardada · Score: ${c.score}% ✅`);
 }
 
@@ -3776,6 +3825,7 @@ function removeCLItem(secKey, idx) {
 
 function saveChecklistEditor() {
   SC.checklists[SC.clEditCargo] = deepClone(SC.clEditData);
+  if (typeof aaGuardarChecklist === 'function') aaGuardarChecklist(SC.clEditCargo);
   closeModal('modal-checklist-editor');
   showNotif(`Checklist actualizado para "${SC.clEditCargo}" ✅`);
   // Re-render checklist in eval view
@@ -4987,22 +5037,26 @@ function openEditPerfilModal() {
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) { showNotif('No se encontró tu perfil', 'error'); return; }
   document.getElementById('ep-name').value = emp.name;
+  const _epn = document.getElementById('ep-name'); if (_epn) { _epn.readOnly = true; _epn.title = 'El nombre lo corrige Recursos Humanos'; }
   document.getElementById('ep-email').value = emp.email || '';
   document.getElementById('ep-phone').value = emp.phone || '';
   document.getElementById('ep-dir').value = emp.dir || '';
   openModal('modal-edit-perfil');
 }
 
-function saveEditPerfil() {
+async function saveEditPerfil() {
   const empId = SC.user?.empId;
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) return;
-  emp.email = document.getElementById('ep-email').value.trim();
-  emp.phone = document.getElementById('ep-phone').value.trim();
-  emp.dir = document.getElementById('ep-dir').value.trim();
-  // Update session name
-  const newName = document.getElementById('ep-name').value.trim();
-  if (newName) emp.name = newName;
+  const email = document.getElementById('ep-email').value.trim();
+  const phone = document.getElementById('ep-phone').value.trim();
+  const dir   = document.getElementById('ep-dir').value.trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { showNotif('El correo no es válido', 'error'); return; }
+  if (phone && !/^\d{7,10}$/.test(phone.replace(/\D/g, ''))) { showNotif('El celular no es válido', 'error'); return; }
+  // Antes solo cambiaba la memoria: ahora se guarda (el nombre lo corrige RRHH)
+  const r = await sbFetch('empleados', 'PATCH', { email, phone, dir }, `?id=eq.${encodeURIComponent(empId)}`);
+  if (r === null) return;
+  Object.assign(emp, { email, phone, dir });
   closeModal('modal-edit-perfil');
   showNotif('Perfil actualizado ✅');
   renderPortal('perfil');
@@ -5530,14 +5584,17 @@ function saveEmpresa() {
     tel:    document.getElementById('emp-edit-tel').value,
     rep:    document.getElementById('emp-edit-rep').value,
   };
+  let guardada;
   if (SC.empresaEditId) {
     const idx = SC.empresas.findIndex(e => e.id === SC.empresaEditId);
-    if (idx >= 0) SC.empresas[idx] = { ...SC.empresas[idx], ...data };
+    if (idx >= 0) guardada = SC.empresas[idx] = { ...SC.empresas[idx], ...data };
   } else {
-    SC.empresas.push({ id: 'emp' + Date.now(), ...data });
+    guardada = { id: 'emp' + Date.now(), ...data };
+    SC.empresas.push(guardada);
   }
-  // Persistir empresas en localStorage para sobrevivir recargas
   persistEmpresasLocally();
+  // Se guarda en la base para todos (antes solo en este navegador)
+  if (guardada && typeof aaGuardarEmpresa === 'function') aaGuardarEmpresa(guardada);
   SC.empresaEditId = null;
   closeModal('modal-edit-empresa');
   showNotif('Empresa guardada ✅');
@@ -6607,8 +6664,7 @@ function abrirVincularEmpleado(candId) {
 
   // Área y cargo del candidato (no editable)
   document.getElementById('em-area').value = c.areaId||'';
-  updateEmpPositions();
-  setTimeout(() => { document.getElementById('em-cargo').value = c.cargo||''; }, 50);
+  updateEmpPositions(c.cargo);
 
   // EMPRESA: dejar vacío para que RRHH seleccione la empresa contratante
   //          ya que el mismo candidato puede ir a cualquier empresa del grupo
@@ -8331,6 +8387,8 @@ function saveMalla() {
   if (!SC.mallas[empId]) SC.mallas[empId] = {};
   SC.mallas[empId][periodo] = malla;
   try { localStorage.setItem('sc_mallas', JSON.stringify(SC.mallas)); } catch(e) {}
+  // Se guarda en la base (antes se perdía al recargar)
+  if (typeof aaGuardarMallas === 'function') aaGuardarMallas([[empId, periodo]]).then(ok => { if (!ok) showNotif('⚠️ La malla no se pudo guardar en la base', 'error'); });
   closeModal('modal-malla');
   showNotif('📋 Malla guardada para ' + periodo + ' ✅');
 }
@@ -8472,6 +8530,8 @@ function handleMallaExcelFile(e) {
       });
 
       try { localStorage.setItem('sc_mallas', JSON.stringify(SC.mallas)); } catch(e2) {}
+      if (typeof aaGuardarMallas === 'function')
+        aaGuardarMallas(Object.entries(SC.mallas).flatMap(([e, ps]) => Object.keys(ps || {}).map(p => [e, p])));
       const prev = document.getElementById('malla-excel-preview');
       if (prev) prev.innerHTML = `<div class="info-box" style="background:rgba(22,163,74,.08);border-color:var(--green);font-size:12px">✅ Malla procesada — ${guardados} registros guardados de ${rows.length} filas.</div>`;
       showNotif('📋 Malla de turnos importada ✅ — ' + guardados + ' registros');
@@ -8921,7 +8981,7 @@ function renderAreas() {
       <tr>
         <td style="font-size:20px">${a.icon}</td>
         <td style="font-weight:600">${escH(a.name)}</td>
-        <td class="text-sm text-muted">${a.desc}</td>
+        <td class="text-sm text-muted">${escH(a.desc||'')}${typeof aaAccesosTxt === 'function' && aaAccesosTxt(a).length ? `<div style="margin-top:4px">${aaAccesosTxt(a).map(t => `<span class="badge badge-blue" style="font-size:9px;margin:1px">${escH(t)}</span>`).join('')}</div>` : ''}</td>
         <td><span class="badge badge-navy">${empCnt}</span></td>
         <td><span class="badge badge-blue">${candCnt}</span></td>
         <td>${can('write')?`<button class="btn btn-ghost btn-sm" onclick="editArea(${a.id})">✏️</button>`:'—'}</td>
@@ -8943,31 +9003,66 @@ function renderAreaPosTags() {
   document.getElementById('a-pos-tags').innerHTML = SC.areaPositions.map((p,i)=>`<div class="tag">${p}<span class="tag-rm" onclick="removeAreaPos(${i})">✕</span></div>`).join('');
 }
 
-function saveArea() {
+// Las áreas se guardan en Supabase (antes quedaban solo en memoria y se perdían al recargar)
+async function saveArea() {
   const name = document.getElementById('a-name').value.trim();
   if (!name) { showNotif('Ingresa el nombre del área','error'); return; }
-  if (SC.areaEditId) {
-    const a = SC.areas.find(a=>a.id===SC.areaEditId);
-    if (a) { a.name=name; a.icon=document.getElementById('a-icon').value||'🏢'; a.desc=document.getElementById('a-desc').value; a.positions=[...SC.areaPositions]; }
-    SC.areaEditId = null;
-  } else {
-    SC.areas.push({ id:Date.now(), icon:document.getElementById('a-icon').value||'🏢', name, desc:document.getElementById('a-desc').value, positions:[...SC.areaPositions], subareas:[] });
-  }
+  // Un cargo escrito y sin Enter también cuenta
+  const pend = document.getElementById('a-pos-input')?.value.trim();
+  if (pend) { SC.areaPositions.push(pend); document.getElementById('a-pos-input').value = ''; }
+  const r = await sbFetch('rpc/areas_guardar', 'POST', {
+    p_id: SC.areaEditId || null, p_name: name, p_icon: document.getElementById('a-icon').value || '🏢',
+    p_desc: document.getElementById('a-desc').value || '', p_positions: [...SC.areaPositions],
+    // Accesos del líder de esta área (accesos_area.js); solo los envía quien ve el editor
+    ...(typeof aaLeerAccesos === 'function' && document.getElementById('a-accesos')?.innerHTML
+        ? (() => { const x = aaLeerAccesos(); return { p_accesos: x.accesos, p_areas_lectura: x.lectura }; })() : {}),
+  });
+  if (!r || !r.id) return;   // sbFetch ya mostró el motivo
+  areaDesdeFila(r);
+  SC.areaEditId = null;
   SC.areaPositions = [];
   closeModal('modal-add-area');
   showNotif('Área guardada ✅');
   renderAreas();
   populateSelects();
 }
+function areaDesdeFila(r) {
+  const pos = Array.isArray(r.positions) ? r.positions : [];
+  const a = SC.areas.find(x => String(x.id) === String(r.id));
+  const acc = { accesos: Array.isArray(r.accesos) ? r.accesos : [], areasLectura: (Array.isArray(r.areas_lectura) ? r.areas_lectura : []).map(String) };
+  if (a) Object.assign(a, { name: r.name, icon: r.icon || a.icon, desc: r.descripcion ?? a.desc ?? '', positions: pos.length ? pos : (a.positions || []), ...acc });
+  else SC.areas.push({ id: Number(r.id), icon: r.icon || '🏢', name: r.name, desc: r.descripcion || '', positions: pos, subareas: [], ...acc });
+}
+async function cargarAreasDB() {
+  const filas = await sbFetch('areas', 'GET', null, '?select=*&order=id');
+  if (!Array.isArray(filas) || !filas.length) return;
+  filas.filter(f => f.activo !== false).forEach(areaDesdeFila);
+  try { populateSelects(); } catch (e) {}
+  if (SC.currentView === 'areas') renderAreas();
+  // Los accesos del líder (PESV, bodega, HSEQ…) vienen del área: rehacer su menú
+  if (SC.user?.role === 'lider_area' && typeof scAccesos === 'function' && scAccesos().length) { try { buildSidebar(); } catch (e) {} }
+}
+window.cargarAreasDB = cargarAreasDB;
 
+// "+ Nueva Área": siempre en blanco (antes conservaba el área editada y la sobrescribía)
+function openNuevaArea() {
+  SC.areaEditId = null; SC.areaPositions = [];
+  document.getElementById('modal-area-title').textContent = 'Nueva Área';
+  ['a-icon','a-name','a-desc','a-pos-input'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  renderAreaPosTags();
+  if (typeof aaRenderAccesos === 'function') aaRenderAccesos(null);
+  openModal('modal-add-area');
+}
+window.openNuevaArea = openNuevaArea;
 function editArea(id) {
   const a = SC.areas.find(a=>a.id===id);
   if (!a) return;
   SC.areaEditId = id; SC.areaPositions = [...a.positions];
+  if (typeof aaRenderAccesos === 'function') setTimeout(() => aaRenderAccesos(a), 0);
   document.getElementById('modal-area-title').textContent = 'Editar Área';
   document.getElementById('a-icon').value = a.icon;
   document.getElementById('a-name').value = a.name;
-  document.getElementById('a-desc').value = a.desc;
+  document.getElementById('a-desc').value = a.desc||'';
   renderAreaPosTags();
   openModal('modal-add-area');
 }
@@ -9111,8 +9206,10 @@ function calcDias(inicio, fin) {
 }
 
 // ─── DÍAS HÁBILES DE VACACIONES (Colombia) ───────────────────
-// Cuenta los días entre dos fechas EXCLUYENDO domingos y festivos.
-// El sábado SÍ cuenta como hábil (jornada estándar colombiana).
+// Cuenta solo los días que el colaborador trabaja según SU horario:
+//   1) el horario registrado (módulo Horarios), 2) la jornada de su ficha
+//   (Lunes a viernes / Lunes a sábado / Por turnos), 3) lunes a sábado.
+// Domingos y festivos nunca cuentan.
 const FESTIVOS_CO = {
   // 2025 y 2026 verificados con calendario oficial; 2027 calculado (Ley Emiliani)
   2025: ['01-01','01-06','03-24','04-17','04-18','05-01','06-02','06-23','06-30','07-20','08-07','08-18','10-13','11-03','11-17','12-08','12-25'],
@@ -9125,20 +9222,36 @@ function esFestivoCO(fecha) {
   return (FESTIVOS_CO[y] || []).includes(mmdd);
 }
 // Días hábiles de vacaciones entre inicio y fin (inclusive)
-function calcDiasHabilesVac(inicio, fin) {
+const VAC_DOW = { D:0, L:1, M:2, X:3, J:4, V:5, S:6 };
+// Días de la semana (0=domingo … 6=sábado) que labora el colaborador y de dónde sale
+function diasLaboralesVac(empId) {
+  const h = empId && SC.horarios ? SC.horarios[empId] : null;
+  if (h && Array.isArray(h.diasLaborales) && h.diasLaborales.length) {
+    const dias = h.diasLaborales.map(x => VAC_DOW[x]).filter(x => x !== undefined && x !== 0);
+    if (dias.length) return { dias, fuente: 'horario registrado' };
+  }
+  const emp = empId ? SC.empleados.find(e => e.id === empId) : null;
+  const j = String(emp?.jornada || '').toLowerCase();
+  if (j.includes('viernes')) return { dias: [1,2,3,4,5], fuente: 'jornada lunes a viernes' };
+  if (j.includes('sábado') || j.includes('sabado')) return { dias: [1,2,3,4,5,6], fuente: 'jornada lunes a sábado' };
+  if (j.includes('turno')) return { dias: [1,2,3,4,5,6], fuente: 'jornada por turnos' };
+  return { dias: [1,2,3,4,5,6], fuente: 'sin horario registrado (lunes a sábado)' };
+}
+function calcDiasHabilesVac(inicio, fin, empId) {
   if (!inicio || !fin) return 0;
   const d = new Date(inicio + 'T00:00:00');
   const hasta = new Date(fin + 'T00:00:00');
   if (hasta < d) return 0;
+  const lab = diasLaboralesVac(empId).dias;
   let habiles = 0;
   while (d <= hasta) {
-    const dow = d.getDay();              // 0 = domingo
-    if (dow !== 0 && !esFestivoCO(d)) habiles++;
+    if (lab.includes(d.getDay()) && !esFestivoCO(d)) habiles++;
     d.setDate(d.getDate() + 1);
   }
   return habiles;
 }
 window.calcDiasHabilesVac = calcDiasHabilesVac;
+window.diasLaboralesVac = diasLaboralesVac;
 window.esFestivoCO = esFestivoCO;
 
 function deepClone(obj) { return JSON.parse(JSON.stringify(obj)); }
@@ -9408,7 +9521,9 @@ function initNovedades() {
   if (!SC.novedades) SC.novedades = JSON.parse(localStorage.getItem('sc_novedades')||'[]');
 }
 
+// Se guardan en la base (antes solo en el navegador de quien las registró)
 function saveNovedades() {
+  if (typeof aaGuardarNovedades === 'function') return aaGuardarNovedades();
   try { localStorage.setItem('sc_novedades', JSON.stringify(SC.novedades)); } catch(e) {}
 }
 
@@ -9555,7 +9670,8 @@ function calcularValorNovedad() {
 
 function eliminarNovedad(id) {
   SC.novedades = SC.novedades.filter(n=>n.id!==id);
-  saveNovedades(); renderNovedadesPanel();
+  if (typeof aaBorrarNovedad === 'function') aaBorrarNovedad(id);
+  renderNovedadesPanel();
 }
 
 // ─── ENVÍO A SIIGO ────────────────────────────────────────────
@@ -11497,6 +11613,8 @@ async function loginConAuth(usuarioTxt, password, errorElId) {
   startApp();
   // Contraseña temporal asignada por RRHH: hay que cambiarla ya
   if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
+  cargarAreasDB();
+  if (typeof aaCargarCompartidos === 'function') aaCargarCompartidos();
   if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
   return true;
 }
@@ -11516,6 +11634,8 @@ async function restaurarSesionAuth() {
     SC.user = perfil;
     startApp();
     if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
+    cargarAreasDB();
+    if (typeof aaCargarCompartidos === 'function') aaCargarCompartidos();
     if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
     return true;
   } catch(e) { guardarSesion(null); return false; }
