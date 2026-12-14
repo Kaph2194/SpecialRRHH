@@ -8,12 +8,15 @@
 //     evaluación por cargo y datos de las empresas.
 // ═══════════════════════════════════════════════════════════════
 
-const AA_ACCESOS = [
-  ['pesv',         '🚦 PESV · Seguridad Vial',   'Gestiona el módulo PESV (autoevaluación, plan, indicadores)'],
-  ['bodega',       '🗄 Bodega documental',        'Carga documentos a la bodega'],
-  ['hseq_lectura', '🦺 HSEQ (lectura)',           'Consulta el módulo HSEQ'],
-  ['sig_lectura',  '📚 SIG (lectura)',            'Consulta Procesos y KPI del área HSEQ & SIG'],
+// Módulos y niveles que puede recibir el líder de un área (se guardan como 'modulo:nivel')
+const AA_MODULOS = [
+  ['pesv',   '🚦 PESV y SISI-PESV',        'Evaluación de los 24 pasos, plan, indicadores y documentos SISI', [['leer', 'Consultar'], ['editar', 'Gestionar (ver y editar)']]],
+  ['bodega', '🗄 Bodega documental',        'Documentos de la compañía',                                      [['cargar', 'Cargar'], ['editar', 'Cargar y editar']]],
+  ['sig',    '📚 Sistema de gestión (SIG)', 'Todos los documentos del SIG y Procesos y KPI de HSEQ & SIG',     [['leer', 'Consultar todo']]],
+  ['hseq',   '🦺 HSEQ',                     'Políticas, capacitaciones, comités y certificaciones',            [['leer', 'Consultar']]],
 ];
+const AA_ORDEN_NIVEL = { editar: 3, cargar: 2, leer: 1 };
+const AA_NIVEL_TXT = { editar: 'Editar', cargar: 'Cargar', leer: 'Leer' };
 const aaEsc = s => (typeof escH === 'function' ? escH(s) : String(s ?? ''));
 const aaArea = id => (SC.areas || []).find(a => String(a.id) === String(id));
 const aaRRHH = () => ['superadmin', 'analista_rrhh', 'lider_rrhh', 'juridico'].includes(SC.user?.role);   // = fn_es_rrhh
@@ -26,17 +29,33 @@ function scAccesos() {
   scMisAreas().forEach(id => (aaArea(id)?.accesos || []).forEach(x => s.add(x)));
   return [...s];
 }
-function scTieneAcceso(k) { return scAccesos().includes(k); }
+// Nivel más alto que tiene en un módulo: 'editar' | 'cargar' | 'leer' | null
+function scNivel(modulo) {
+  let mejor = null;
+  scAccesos().forEach(x => {
+    const [m, n] = String(x).split(':');
+    if (m === modulo && (AA_ORDEN_NIVEL[n] || 0) > (AA_ORDEN_NIVEL[mejor] || 0)) mejor = n;
+  });
+  return mejor;
+}
+// Compatibilidad con los nombres anteriores (pesv, bodega, hseq_lectura, sig_lectura)
+function scTieneAcceso(k) {
+  if (k === 'pesv') return scNivel('pesv') === 'editar';
+  if (k === 'bodega') return !!scNivel('bodega');
+  if (k === 'hseq_lectura') return !!scNivel('hseq');
+  if (k === 'sig_lectura') return !!scNivel('sig');
+  return scAccesos().includes(k);
+}
 // Áreas cuyos Procesos y KPI puede consultar (sin gestionarlos)
 function scAreasLectura() {
   if (SC.user?.role !== 'lider_area' || typeof scMisAreas !== 'function') return [];
   const s = new Set();
   scMisAreas().forEach(id => (aaArea(id)?.areasLectura || []).forEach(x => s.add(String(x))));
-  if (scTieneAcceso('sig_lectura')) s.add('14');
+  if (scNivel('sig')) s.add('14');
   scMisAreas().forEach(x => s.delete(String(x)));
   return [...s];
 }
-Object.assign(window, { scAccesos, scTieneAcceso, scAreasLectura });
+Object.assign(window, { scAccesos, scNivel, scTieneAcceso, scAreasLectura });
 
 // ─── Editor de accesos en el modal de Áreas ──────────────────
 function aaRenderAccesos(area) {
@@ -45,9 +64,14 @@ function aaRenderAccesos(area) {
   const otras = (SC.areas || []).filter(a => !area || String(a.id) !== String(area.id));
   box.innerHTML = `
     <label class="form-label">Accesos adicionales del líder de esta área</label>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;margin-bottom:10px">
-      ${AA_ACCESOS.map(([k, t, d]) => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;border:1px solid #e5e9f2;border-radius:8px;padding:6px 8px;cursor:pointer">
-        <input type="checkbox" class="aa-acc" value="${k}" ${acc.includes(k) ? 'checked' : ''}><span><b>${t}</b><br><span class="text-muted">${d}</span></span></label>`).join('')}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px;margin-bottom:10px">
+      ${AA_MODULOS.map(([m, t, d, niveles]) => {
+        const actual = (acc.find(x => String(x).startsWith(m + ':')) || '').split(':')[1] || '';
+        return `<div style="font-size:12px;border:1px solid #e5e9f2;border-radius:8px;padding:6px 8px">
+          <b>${t}</b><div class="text-muted" style="margin-bottom:4px">${d}</div>
+          <select class="form-select aa-niv" data-mod="${m}" style="padding:4px 8px;font-size:12px">
+            <option value="">Sin acceso</option>${niveles.map(([n, nt]) => `<option value="${n}" ${actual === n ? 'selected' : ''}>${nt}</option>`).join('')}
+          </select></div>`; }).join('')}
     </div>
     <label class="form-label">Puede consultar Procesos y KPI de estas áreas (solo lectura)</label>
     <div style="display:flex;flex-wrap:wrap;gap:6px">
@@ -57,12 +81,13 @@ function aaRenderAccesos(area) {
 }
 function aaLeerAccesos() {
   return {
-    accesos: [...document.querySelectorAll('#a-accesos .aa-acc:checked')].map(c => c.value),
+    accesos: [...document.querySelectorAll('#a-accesos .aa-niv')].filter(s => s.value).map(s => s.dataset.mod + ':' + s.value),
     lectura: [...document.querySelectorAll('#a-accesos .aa-lec:checked')].map(c => c.value),
   };
 }
 const aaAccesosTxt = a => [
-  ...(a.accesos || []).map(k => (AA_ACCESOS.find(x => x[0] === k) || [k, k])[1]),
+  ...(a.accesos || []).map(k => { const [m, n] = String(k).split(':'); const mod = AA_MODULOS.find(x => x[0] === m);
+                                  return mod ? `${mod[1]}: ${AA_NIVEL_TXT[n] || n}` : k; }),
   ...((a.areasLectura || []).length ? ['👁 ' + a.areasLectura.map(id => aaArea(id)?.name || id).join(', ')] : []),
 ];
 Object.assign(window, { aaRenderAccesos, aaLeerAccesos, aaAccesosTxt });
@@ -145,3 +170,76 @@ async function aaCargarCompartidos() {
   await Promise.all(tareas);
 }
 window.aaCargarCompartidos = aaCargarCompartidos;
+
+// ═══════════════════════════════════════════════════════════════
+// MATRIZ DE ACCESOS (RRHH): qué puede leer o editar cada rol y cada
+// líder de área. Se calcula simulando cada perfil con las MISMAS
+// funciones de permisos que usa la intranet (y que replica la base).
+// ═══════════════════════════════════════════════════════════════
+function aaSimular(user, fn) {
+  const real = SC.user;
+  try { SC.user = user; return fn(); } catch (e) { return '—'; } finally { SC.user = real; }
+}
+const aaF = n => (typeof window[n] === 'function' ? window[n] : null);   // funciones de permisos globales
+const aaLlamar = (n, ...a) => { const f = aaF(n); return typeof f === 'function' ? !!f(...a) : false; };
+function aaFilaMatriz(u) {
+  const rrhh = ['superadmin', 'analista_rrhh', 'lider_rrhh'].includes(u.role);
+  const lee = rrhh || ['gerencia', 'juridico'].includes(u.role);
+  const lider = u.role === 'lider_area';
+  return aaSimular(u, () => {
+    const lectura = lider ? scAreasLectura().map(id => aaArea(id)?.name || id) : [];
+    return {
+      empleados:  rrhh ? 'Editar' : lee ? 'Leer' : lider ? 'Su equipo' : 'Su ficha',
+      nomina:     ['superadmin', 'analista_rrhh', 'lider_rrhh', 'juridico'].includes(u.role) ? 'Editar' : lee ? 'Leer' : '—',
+      vacaciones: rrhh ? 'Aprobar' : lee ? 'Leer' : lider ? 'Visto bueno (su área)' : 'Solicitar',
+      bodega:     aaLlamar('puedeEditarBodega') ? 'Editar' : aaLlamar('puedeSubirBodega') ? 'Cargar' : 'Leer',
+      sgd:        aaLlamar('sgdGestiona') ? 'Editar' : aaLlamar('sgdLeeTodo') ? 'Leer todo' : 'Publicados para él',
+      kpi:        u.role === 'superadmin' ? 'Editar todo' : aaLlamar('sigVeTodo') ? (rrhh ? 'Editar RRHH · Leer todo' : 'Leer todo')
+                  : lider ? 'Editar su área' + (lectura.length ? ' · Leer ' + lectura.join(', ') : '') : '—',
+      pesv:       aaLlamar('pesvPuedeEditar') ? 'Editar' : aaLlamar('pesvPuedeVer') ? 'Leer' : '—',
+      hseq:       aaLlamar('puedeGestionarHSEQ') ? 'Editar' : aaLlamar('puedeVerHSEQ') ? 'Leer' : '—',
+      areas:      aaLlamar('esRRHHoAdmin') ? 'Editar' : '—',
+    };
+  });
+}
+const AA_COLS = [['empleados', 'Empleados'], ['nomina', 'Nómina y bonos'], ['vacaciones', 'Vacaciones y permisos'], ['bodega', 'Bodega documental'],
+                 ['sgd', 'SIG documental'], ['kpi', 'Procesos y KPI'], ['pesv', 'PESV y SISI-PESV'], ['hseq', 'HSEQ'], ['areas', 'Áreas y accesos']];
+function aaChipNivel(v) {
+  const t = String(v || '—');
+  const c = t === '—' ? '#94a3b8' : /^(Editar|Aprobar|Gestionar)/.test(t) ? '#15803d' : /^Cargar/.test(t) ? '#b45309' : '#1d4ed8';
+  const bg = t === '—' ? '#f1f5f9' : /^(Editar|Aprobar|Gestionar)/.test(t) ? '#dcfce7' : /^Cargar/.test(t) ? '#fef3c7' : '#dbeafe';
+  return `<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;color:${c};background:${bg}">${aaEsc(t)}</span>`;
+}
+function renderMatrizAccesos() {
+  const el = document.getElementById('view-matriz-accesos'); if (!el) return;
+  if (!aaLlamar('esRRHHoAdmin')) { el.innerHTML = VZ.empty('Solo Recursos Humanos puede ver la matriz de accesos.'); return; }
+  const roles = [['superadmin', 'Super Admin'], ['lider_rrhh', 'Líder RRHH'], ['analista_rrhh', 'Analista RRHH'], ['gerencia', 'Gerencia'],
+                 ['juridico', 'Jurídica'], ['empleado', 'Colaborador']];
+  const filas = roles.map(([r, t]) => ({ grupo: 'Roles', nombre: t, u: { id: 'sim', role: r, name: 'Simulado' } }));
+  (SC.areas || []).forEach(a => filas.push({ grupo: 'Líderes de área', nombre: `${a.icon || ''} Líder · ${a.name}`, area: a,
+    u: { id: 'sim', role: 'lider_area', name: 'Simulado', areaId: String(a.id), areas: [String(a.id)], areasTipo: { [a.id]: 'titular' } } }));
+  const filasHtml = filas.map((f, i) => {
+    const m = aaFilaMatriz(f.u);
+    const cab = i === 0 || filas[i - 1].grupo !== f.grupo ? `<tr><td colspan="${AA_COLS.length + 1}" style="background:#f8fafc;font-weight:700;font-size:12px;color:#475569;padding:6px 10px">${f.grupo}</td></tr>` : '';
+    return cab + `<tr><td style="white-space:nowrap;font-weight:600;font-size:12px">${aaEsc(f.nombre)}
+        ${f.area && aaLlamar('esRRHHoAdmin') ? `<button class="btn btn-ghost btn-sm" style="padding:1px 6px;font-size:10px" onclick="showView('areas');setTimeout(()=>editArea(${Number(f.area.id)}),200)">✏️</button>` : ''}</td>
+      ${AA_COLS.map(([k]) => `<td>${aaChipNivel(m[k])}</td>`).join('')}</tr>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="vz-head"><h2>Matriz de accesos<small>Qué puede leer o editar cada rol y cada líder de área · calculada con las reglas reales de la intranet</small></h2>
+      <div class="vz-head-actions"><button class="btn btn-ghost btn-sm" onclick="aaExportarMatriz()">⬇️ Exportar</button></div></div>
+    <div class="info-box mb-3" style="font-size:12px">Los accesos extra de un líder (PESV, bodega, SIG, HSEQ y lectura de otras áreas) se configuran en
+      <b>Áreas → ✏️ Editar área</b>. La base de datos aplica las mismas reglas, así que lo que ves aquí es lo que cada persona puede hacer.</div>
+    <div class="glass-card" style="overflow:auto"><table class="data-table" style="min-width:1100px">
+      <thead><tr><th>Perfil</th>${AA_COLS.map(([, t]) => `<th style="font-size:11px">${t}</th>`).join('')}</tr></thead>
+      <tbody>${filasHtml}</tbody></table></div>`;
+  el.dataset.filas = JSON.stringify(filas.map(f => [f.nombre, ...AA_COLS.map(([k]) => aaFilaMatriz(f.u)[k])]));
+}
+function aaExportarMatriz() {
+  let filas = []; try { filas = JSON.parse(document.getElementById('view-matriz-accesos')?.dataset.filas || '[]'); } catch (e) {}
+  const csv = [['Perfil', ...AA_COLS.map(c => c[1])], ...filas].map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(';')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'matriz_accesos.csv'; a.click();
+}
+Object.assign(window, { renderMatrizAccesos, aaExportarMatriz, aaFilaMatriz });

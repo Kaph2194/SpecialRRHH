@@ -42,7 +42,8 @@ const SGD = { docs: [], vers: [], lectores: [], lideres: null, cargado: false, e
 const sgdRol = () => SC.user?.role;
 function sgdGestiona() { return sgdRol() === 'superadmin' || (typeof esLiderHSEQ === 'function' && esLiderHSEQ()); }
 function sgdAprueba()  { return ['gerencia', 'superadmin'].includes(sgdRol()); }
-function sgdLeeTodo()  { return sgdGestiona() || ['gerencia', 'analista_rrhh', 'lider_rrhh'].includes(sgdRol()); }
+function sgdLeeTodo()  { return sgdGestiona() || ['gerencia', 'analista_rrhh', 'lider_rrhh'].includes(sgdRol())
+    || (typeof scNivel === 'function' && scNivel('sig') === 'leer'); }   // p. ej. líder PESV
 function sgdPuedeVer() { return !!SC.user; }
 window.sgdPuedeVer = sgdPuedeVer;
 

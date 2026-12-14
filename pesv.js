@@ -184,7 +184,17 @@ const PESV_MAX_BYTES = 10 * 1024 * 1024;
 
 // Estado del módulo
 const PV = { evals: [], actual: null, tab: 'pasos', cargado: false, error: null, guardarT: null, filtroFase: 'todas',
-             v2: null, autos: [], autoCheckHecho: false, creandoAuto: false };
+             v2: null, autos: [], autoCheckHecho: false, creandoAuto: false,
+             // Cada empresa tiene su PESV: evaluación, plan, indicadores y documentos SISI
+             empresa: (() => { try { return localStorage.getItem('sc_pesv_empresa') || 'emp1'; } catch (e) { return 'emp1'; } })() };
+const pesvEmpresaNombre = id => (SC.empresas || []).find(e => e.id === id)?.name || id;
+const pesvEvalsEmpresa = () => PV.evals.filter(e => (e.empresaId || 'emp1') === PV.empresa);
+function pesvCambiarEmpresa(id) {
+  PV.empresa = id; try { localStorage.setItem('sc_pesv_empresa', id); } catch (e) {}
+  PV.actual = pesvEvalsEmpresa()[0]?.id || null;
+  renderPESV();
+}
+window.pesvCambiarEmpresa = pesvCambiarEmpresa;
 
 // ─── Permisos ────────────────────────────────────────────────
 function pesvPuedeEditar() {
@@ -192,7 +202,8 @@ function pesvPuedeEditar() {
   return r === 'superadmin' || r === 'analista_rrhh' || r === 'lider_rrhh' || (typeof esLiderHSEQ === 'function' && esLiderHSEQ())
       || (r === 'lider_area' && typeof scTieneAcceso === 'function' && scTieneAcceso('pesv'));   // p. ej. área PESV
 }
-function pesvPuedeVer() { return pesvPuedeEditar() || ['gerencia', 'juridico'].includes(SC.user?.role); }
+function pesvPuedeVer() { return pesvPuedeEditar() || ['gerencia', 'juridico'].includes(SC.user?.role)
+    || (typeof scNivel === 'function' && !!scNivel('pesv')); }
 window.pesvPuedeVer = pesvPuedeVer;
 window.pesvPuedeEditar = pesvPuedeEditar;
 
@@ -275,7 +286,7 @@ const pesvColorPct = p => p == null ? '#94a3b8' : p >= 85 ? '#16a34a' : p >= 60 
 // ─── Datos (Supabase) ────────────────────────────────────────
 function pesvFila(ev) {
   return {
-    id: ev.id, anio: ev.anio, nivel: ev.nivel, misionalidad: ev.misionalidad || '2',
+    id: ev.id, empresa_id: ev.empresaId || PV.empresa || 'emp1', anio: ev.anio, nivel: ev.nivel, misionalidad: ev.misionalidad || '2',
     vehiculos: Number(ev.vehiculos) || 0, conductores: Number(ev.conductores) || 0,
     responsable: ev.responsable || '', estado: ev.estado || 'en_curso',
     respuestas: ev.respuestas || {}, acciones: ev.acciones || [], indicadores: ev.indicadores || {},
@@ -286,7 +297,7 @@ function pesvFila(ev) {
 }
 function pesvDesdeFila(r) {
   const js = v => { try { return typeof v === 'string' ? JSON.parse(v) : (v || null); } catch (e) { return null; } };
-  return { id: r.id, anio: r.anio, nivel: r.nivel || 'avanzado', misionalidad: r.misionalidad || '2',
+  return { id: r.id, empresaId: r.empresa_id || 'emp1', anio: r.anio, nivel: r.nivel || 'avanzado', misionalidad: r.misionalidad || '2',
            vehiculos: r.vehiculos || 0, conductores: r.conductores || 0, responsable: r.responsable || '',
            estado: r.estado || 'en_curso', respuestas: js(r.respuestas) || {}, acciones: js(r.acciones) || [],
            indicadores: js(r.indicadores) || {}, gestion: js(r.gestion) || {},
@@ -299,14 +310,15 @@ async function pesvCargar() {
   if (rows === null) { PV.error = 'tabla'; return; }
   PV.error = null;
   PV.evals = rows.map(pesvDesdeFila);
-  if (!PV.actual || !PV.evals.some(e => e.id === PV.actual)) PV.actual = PV.evals[0]?.id || null;
+  if (!(SC.empresas || []).some(e => e.id === PV.empresa)) PV.empresa = 'emp1';
+  if (!PV.actual || !pesvEvalsEmpresa().some(e => e.id === PV.actual)) PV.actual = pesvEvalsEmpresa()[0]?.id || null;
   // Autoevaluaciones mensuales: si la tabla no existe, el script nuevo no se ha ejecutado
   const autos = await sbFetch('pesv_autoevaluaciones', 'GET', null, '?select=*&order=periodo.desc');
   PV.v2 = autos !== null;
   PV.autos = (autos || []).map(a => ({ ...a, resumen: typeof a.resumen === 'string' ? JSON.parse(a.resumen || '{}') : (a.resumen || {}) }));
   if (typeof pvoCargar === 'function') await pvoCargar();   // capacitaciones, pruebas y equipos (pesv_operacion.js)
 }
-const pesvEval = () => PV.evals.find(e => e.id === PV.actual) || null;
+const pesvEval = () => pesvEvalsEmpresa().find(e => e.id === PV.actual) || null;
 
 function pesvGuardar(ev, inmediato = false) {
   if (!pesvPuedeEditar() || !ev) return Promise.resolve(null);
@@ -341,10 +353,13 @@ async function renderPESV(tab) {
   }
   const ev = pesvEval();
   const editar = pesvPuedeEditar();
-  const selector = PV.evals.length > 1 ? `<select class="form-select" style="width:auto;min-width:190px" onchange="PV.actual=this.value;renderPESV()">
-      ${PV.evals.map(e => `<option value="${VZ.esc(e.id)}" ${e.id === PV.actual ? 'selected' : ''}>Evaluación ${e.anio} · ${PESV_NIVELES[e.nivel] || e.nivel}</option>`).join('')}</select>` : '';
-  // Sin evaluación todavía: quien gestiona el PESV arranca con la del año en nivel avanzado
-  if (!ev && editar && !PV.creandoAuto) {
+  const delaEmpresa = pesvEvalsEmpresa();
+  const selEmpresa = `<select class="form-select" style="width:auto;min-width:210px;font-weight:600" title="Empresa" onchange="pesvCambiarEmpresa(this.value)">
+      ${(SC.empresas || []).map(e => `<option value="${VZ.esc(e.id)}" ${e.id === PV.empresa ? 'selected' : ''}>🏢 ${VZ.esc(e.name)}${PV.evals.some(x => (x.empresaId || 'emp1') === e.id) ? '' : ' · sin PESV'}</option>`).join('')}</select>`;
+  const selector = delaEmpresa.length > 1 ? `<select class="form-select" style="width:auto;min-width:190px" onchange="PV.actual=this.value;renderPESV()">
+      ${delaEmpresa.map(e => `<option value="${VZ.esc(e.id)}" ${e.id === PV.actual ? 'selected' : ''}>Evaluación ${e.anio} · ${PESV_NIVELES[e.nivel] || e.nivel}</option>`).join('')}</select>` : '';
+  // Sin ninguna evaluación en el sistema: quien gestiona el PESV arranca con la del año (de la empresa elegida)
+  if (!ev && editar && !PV.creandoAuto && !PV.evals.length) {
     PV.creandoAuto = true;
     const ok = await pesvCrearSilenciosa();
     PV.creandoAuto = false;
@@ -354,11 +369,12 @@ async function renderPESV(tab) {
   const tabs = [['pasos', '🧩 Los 24 pasos'], ['tablero', '📊 Tablero' + (alertasN ? ` · 🚨 ${alertasN}` : '')], ['evaluacion', '✅ Por criterio'],
                 ['kanban', '▦ Kanban'], ['acciones', '🛠 Plan de acción'], ['capacitacion', '🎓 Capacitaciones'],
                 ['alcohol', '🧪 Alcohol y drogas'], ['indicadores', '📈 Indicadores'],
-                ['autoeval', '📅 Autoevaluación mensual'], ['config', '⚙️ Nivel y datos']];
+                ['autoeval', '📅 Autoevaluación mensual'], ['sisi', '📁 SISI-PESV'], ['config', '⚙️ Nivel y datos']];
   root.innerHTML = `
     <div class="vz-head">
-      <h2>Plan Estratégico de Seguridad Vial${ev ? ` · ${ev.anio}` : ''}<small>Resolución 40595 de 2022 · Ministerio de Transporte · ciclo PHVA${ev ? ` · nivel ${PESV_NIVELES[ev.nivel]}` : ''}</small></h2>
+      <h2>PESV · ${VZ.esc(pesvEmpresaNombre(PV.empresa))}${ev ? ` · ${ev.anio}` : ''}<small>Plan Estratégico de Seguridad Vial · Resolución 40595 de 2022 · ciclo PHVA${ev ? ` · nivel ${PESV_NIVELES[ev.nivel]}` : ''}</small></h2>
       <div class="vz-head-actions">
+        ${selEmpresa}
         <span class="vz-stamp" id="pesv-guardado">${ev?.updatedAt ? 'Actualizado ' + new Date(ev.updatedAt).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) + (ev.actualizadoPor ? ' · ' + VZ.esc(ev.actualizadoPor) : '') : ''}</span>
         ${selector}
         ${ev ? `<button class="btn btn-ghost btn-sm" onclick="pesvExportarCSV()">⬇️ Exportar</button>` : ''}
@@ -369,13 +385,15 @@ async function renderPESV(tab) {
     ${editar && PV.v2 === false ? `<div class="info-box mb-3" style="border-left:3px solid var(--amber);font-size:12px">⚙️ Para activar la <b>autoevaluación mensual del día 5</b>, las alertas y la gestión por paso (responsable, fecha y evidencias del paso), ejecuta <code>supabase_pesv_autoevaluacion.sql</code> en Supabase → SQL Editor.</div>` : ''}
     ${ev ? `<div class="tabs mb-4">${tabs.map(([k, t]) => `<div class="tab ${PV.tab === k ? 'active' : ''}" onclick="renderPESV('${k}')">${t}</div>`).join('')}</div>
     <div id="pesv-body"></div>` : `
-    <div class="glass-card p-4" style="text-align:center">
+    <div class="glass-card p-4 mb-3" style="text-align:center">
       <div style="font-size:40px">🚦</div>
-      <div style="font-weight:700;color:var(--navy);margin-top:6px">Aún no hay evaluaciones del PESV</div>
-      <div class="text-sm text-muted mt-2">Crea la evaluación del año para empezar a calificar los 24 pasos.</div>
+      <div style="font-weight:700;color:var(--navy);margin-top:6px">${VZ.esc(pesvEmpresaNombre(PV.empresa))} aún no tiene evaluación del PESV</div>
+      <div class="text-sm text-muted mt-2">Crea la evaluación del año para empezar a calificar los 24 pasos. Los documentos SISI-PESV de la empresa se cargan abajo.</div>
       ${editar ? '<button class="btn btn-primary mt-3" onclick="pesvNuevaEvaluacion()">+ Crear evaluación</button>' : ''}
-    </div>`}`;
-  if (!ev) return;
+    </div>
+    <div class="tabs mb-4"><div class="tab active">📁 SISI-PESV</div></div>
+    <div id="pesv-body"></div>`}`;
+  if (!ev) { PV.tab = 'sisi'; pesvPintarTab(); return; }
   pesvPintarTab();
   pesvAutoCheck();
 }
@@ -383,7 +401,9 @@ window.renderPESV = renderPESV;
 
 function pesvPintarTab() {
   const body = document.getElementById('pesv-body'), ev = pesvEval();
-  if (!body || !ev) return;
+  if (!body) return;
+  if (PV.tab === 'sisi') { if (typeof pesvSisi === 'function') pesvSisi(body); return; }   // por empresa, aunque no haya evaluación
+  if (!ev) return;
   ({ pasos: pesvPasos, tablero: pesvTablero, evaluacion: pesvEvaluacion, kanban: pesvKanban, acciones: pesvAcciones,
      indicadores: pesvIndicadores, autoeval: pesvAutoeval, config: pesvConfig,
      capacitacion: el => typeof pvoCapacitaciones === 'function' && pvoCapacitaciones(el),
@@ -796,6 +816,8 @@ function pesvConfig(el, ev) {
   el.innerHTML = `<div class="vz-grid">
     ${VZ.panel('Datos de la organización', `
       <div class="form-row">
+        <div class="form-group"><label class="form-label">Empresa</label><select class="form-select" id="pc-emp" ${dis}>
+          ${(SC.empresas || []).map(e => `<option value="${VZ.esc(e.id)}" ${e.id === (ev.empresaId || 'emp1') ? 'selected' : ''}>${VZ.esc(e.name)}</option>`).join('')}</select></div>
         <div class="form-group"><label class="form-label">Año de la evaluación</label><input class="form-input" type="number" id="pc-anio" value="${ev.anio}" ${dis}></div>
         <div class="form-group"><label class="form-label">Líder del PESV</label><input class="form-input" id="pc-resp" value="${VZ.esc(ev.responsable || '')}" ${dis}></div></div>
       <div class="form-group"><label class="form-label">Misionalidad</label>
@@ -827,6 +849,8 @@ function pesvVistaNivel() {
 async function pesvGuardarConfig() {
   const ev = pesvEval(); if (!ev || !pesvPuedeEditar()) return;
   ev.anio = Number(document.getElementById('pc-anio').value) || ev.anio;
+  const nuevaEmp = document.getElementById('pc-emp')?.value;
+  if (nuevaEmp && nuevaEmp !== ev.empresaId) { ev.empresaId = nuevaEmp; PV.empresa = nuevaEmp; try { localStorage.setItem('sc_pesv_empresa', nuevaEmp); } catch (e) {} }
   ev.responsable = document.getElementById('pc-resp').value.trim();
   ev.misionalidad = document.getElementById('pc-mis').value;
   ev.vehiculos = Number(document.getElementById('pc-veh').value) || 0;
@@ -843,7 +867,7 @@ async function pesvEliminarEvaluacion() {
   const r = await sbFetch('pesv_evaluaciones', 'DELETE', null, `?id=eq.${encodeURIComponent(ev.id)}`);
   if (r === null) { showNotif('No se pudo eliminar', 'error'); return; }
   if (typeof registrarAuditoria === 'function') registrarAuditoria('eliminar', 'pesv', ev.id, String(ev.anio));
-  PV.evals = PV.evals.filter(e => e.id !== ev.id); PV.actual = PV.evals[0]?.id || null; PV.tab = 'tablero';
+  PV.evals = PV.evals.filter(e => e.id !== ev.id); PV.actual = pesvEvalsEmpresa()[0]?.id || null; PV.tab = 'tablero';
   renderPESV();
 }
 window.pesvVistaNivel = pesvVistaNivel; window.pesvGuardarConfig = pesvGuardarConfig; window.pesvEliminarEvaluacion = pesvEliminarEvaluacion;
@@ -851,8 +875,8 @@ window.pesvVistaNivel = pesvVistaNivel; window.pesvGuardarConfig = pesvGuardarCo
 // ─── Nueva evaluación ───────────────────────────────────────
 function pesvNuevaEvaluacion() {
   if (!pesvPuedeEditar()) return;
-  const previa = PV.evals[0];
-  pesvModal('🚦 Nueva evaluación del PESV', `
+  const previa = pesvEvalsEmpresa()[0];
+  pesvModal('🚦 Nueva evaluación del PESV · ' + pesvEmpresaNombre(PV.empresa), `
     <div class="form-row">
       <div class="form-group"><label class="form-label">Año</label><input class="form-input" type="number" id="pn-anio" value="${new Date().getFullYear()}"></div>
       <div class="form-group"><label class="form-label">Nivel</label><select class="form-select" id="pn-nivel">
@@ -865,10 +889,10 @@ function pesvNuevaEvaluacion() {
 }
 async function pesvCrearEvaluacion() {
   if (!pesvPuedeEditar()) return;
-  const previa = PV.evals[0];
+  const previa = pesvEvalsEmpresa()[0];
   const copiar = !!(document.getElementById('pn-copiar')?.checked && previa);
   const ev = {
-    id: 'pv' + Date.now(), anio: Number(document.getElementById('pn-anio').value) || new Date().getFullYear(),
+    id: 'pv' + Date.now(), empresaId: PV.empresa, anio: Number(document.getElementById('pn-anio').value) || new Date().getFullYear(),
     nivel: document.getElementById('pn-nivel').value, responsable: document.getElementById('pn-resp').value.trim(),
     misionalidad: previa?.misionalidad || '2', vehiculos: previa?.vehiculos || 0, conductores: previa?.conductores || 0,
     estado: 'en_curso', respuestas: {}, acciones: [], indicadores: {}, gestion: {},
@@ -885,7 +909,7 @@ async function pesvCrearEvaluacion() {
   PV.evals.unshift(ev);
   PV.actual = ev.id; PV.tab = 'evaluacion';
   closeModal('modal-pesv');
-  if (typeof registrarAuditoria === 'function') registrarAuditoria('crear', 'pesv', ev.id, `${ev.anio} · ${ev.nivel}`);
+  if (typeof registrarAuditoria === 'function') registrarAuditoria('crear', 'pesv', ev.id, `${pesvEmpresaNombre(ev.empresaId)} · ${ev.anio} · ${ev.nivel}`);
   showNotif(`🚦 Evaluación PESV ${ev.anio} creada`);
   renderPESV();
 }
@@ -949,7 +973,7 @@ function pesvResumen(ev) {
 
 // Crea la evaluación del año (nivel avanzado) cuando no hay ninguna
 async function pesvCrearSilenciosa() {
-  const ev = { id: 'pv' + Date.now(), anio: new Date().getFullYear(), nivel: 'avanzado', responsable: '', misionalidad: '2',
+  const ev = { id: 'pv' + Date.now(), empresaId: PV.empresa, anio: new Date().getFullYear(), nivel: 'avanzado', responsable: '', misionalidad: '2',
                vehiculos: 0, conductores: 0, estado: 'en_curso', respuestas: {}, acciones: [], indicadores: {}, gestion: {} };
   const r = await pesvGuardar(ev, true);
   if (r === null) return false;
@@ -1122,7 +1146,7 @@ function pesvAutoeval(el, ev) {
   if (!PV.v2) { el.innerHTML = `<div class="glass-card p-4" style="border-left:4px solid var(--amber)"><b>La autoevaluación mensual aún no está activada.</b>
     <div class="text-sm text-muted mt-2">Ejecuta <code>supabase_pesv_autoevaluacion.sql</code> en Supabase → SQL Editor. Programa la foto del cumplimiento el día 5 de cada mes a las 8:00 a. m. y el recordatorio del día 1.</div></div>`; return; }
   const a = pesvAutosDe(ev), ult = a[a.length - 1], prev = a[a.length - 2];
-  const g = pesvCalcGlobal(ev), editar = pesvPuedeEditar(), esActual = PV.evals[0]?.id === ev.id;
+  const g = pesvCalcGlobal(ev), editar = pesvPuedeEditar(), esActual = pesvEvalsEmpresa()[0]?.id === ev.id;
   const corte = pesvProximoCorte(), per = pesvPeriodoActual();
   const kpis = [
     VZ.kpi({ label: 'Cumplimiento hoy', value: VZ.num(g.pct, 1), unit: '%', icon: '🎯', tone: g.pct >= 85 ? 'green' : g.pct >= 60 ? 'amber' : 'red', sub: 'en vivo, con lo calificado' }),
@@ -1152,12 +1176,12 @@ function pesvAutoeval(el, ev) {
         ${editar && esActual ? `<button class="btn btn-primary btn-sm" onclick="pesvRegistrarAutoeval(true)">📸 Registrar ${VZ.esc(pesvMesNombre(per))} ahora</button>` : ''}</div>` })}</div>`;
 }
 async function pesvRegistrarAutoeval(forzar = false, silencioso = false) {
-  const ev = PV.evals[0];
+  const ev = pesvEvalsEmpresa()[0];   // la evaluación vigente de la empresa elegida
   if (!ev || !pesvPuedeEditar() || !PV.v2) return null;
   if (forzar && !confirm(`¿Registrar ahora la autoevaluación de ${pesvMesNombre(pesvPeriodoActual())}? Reemplaza la foto de este mes si ya existía.`)) return null;
   const g = await pesvGuardar(ev, true);   // guarda el resumen más reciente
   if (g === null) return null;
-  const r = await sbFetch('rpc/pesv_autoevaluacion_mensual', 'POST', { p_origen: forzar ? 'manual' : 'app', p_forzar: !!forzar });
+  const r = await sbFetch('rpc/pesv_autoevaluacion_mensual', 'POST', { p_origen: forzar ? 'manual' : 'app', p_forzar: !!forzar, p_eval: ev.id });
   if (r === null) { if (!silencioso) showNotif('No se pudo registrar la autoevaluación', 'error'); return null; }
   const autos = await sbFetch('pesv_autoevaluaciones', 'GET', null, '?select=*&order=periodo.desc');
   if (autos) PV.autos = autos.map(a => ({ ...a, resumen: typeof a.resumen === 'string' ? JSON.parse(a.resumen || '{}') : (a.resumen || {}) }));
@@ -1169,7 +1193,7 @@ async function pesvRegistrarAutoeval(forzar = false, silencioso = false) {
 // Respaldo de la tarea del día 5: si no hay foto de este mes, se toma al entrar
 async function pesvAutoCheck() {
   if (PV.autoCheckHecho || !PV.v2 || !pesvPuedeEditar() || new Date().getDate() < 5) return;
-  const ev = PV.evals[0]; if (!ev) return;
+  const ev = pesvEvalsEmpresa()[0]; if (!ev) return;
   PV.autoCheckHecho = true;
   if (PV.autos.some(a => a.eval_id === ev.id && a.periodo === pesvPeriodoActual())) return;
   await pesvRegistrarAutoeval(false, true);
