@@ -27,7 +27,7 @@ const vcGet = id => id ? SC.vacantes.find(v => v.id === id) : null;
 const vcNombre = v => v ? `${v.cargo} · ${vcArea(v.areaId)?.name || 'Sin área'}` : '';
 
 // ─── Modelo ─────────────────────────────────────────────────
-function dbToVac(r) {
+function dbToVacante(r) {
   return { id: r.id, areaId: r.area_id, cargo: r.cargo || '', empresaId: r.empresa_id || '', total: r.total || 1,
     descripcion: r.descripcion || '', requisitos: r.requisitos || '', salario: r.salario || '', modalidad: r.modalidad || '',
     estado: r.estado || 'abierta', fechaApertura: r.fecha_apertura || '', fechaLimite: r.fecha_limite || '', fechaCierre: r.fecha_cierre || '',
@@ -55,7 +55,7 @@ async function vcCargar() {
   try { local = JSON.parse(localStorage.getItem('sc_vacantes') || '[]') || []; } catch (e) {}
   if (r === null) { VC.ok = false; SC.vacantes = local.map(vcDeLocal); return; }
   VC.ok = true;
-  SC.vacantes = r.map(dbToVac);
+  SC.vacantes = r.map(dbToVacante);
   const pendientes = local.filter(l => l && l.id && !SC.vacantes.some(v => v.id === l.id)).map(vcDeLocal);
   if (pendientes.length && vcPuedeEditar()) {
     const res = await sbFetch('vacantes', 'POST', pendientes.map(vacToDb), '', { Prefer: 'resolution=merge-duplicates,return=minimal' });
