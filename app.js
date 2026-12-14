@@ -1588,13 +1588,36 @@ function populateSelects() {
   TIPOS_DOC_EMPLEADO.forEach(t => deTipo.insertAdjacentHTML('beforeend', `<option value="${t.id}">${escH(t.name)}${t.req?' *':''}</option>`));
 }
 
-function updateEmpPositions() {
-  const aId = parseInt(document.getElementById('em-area').value);
-  const area = SC.areas.find(a => a.id === aId);
-  const sel = document.getElementById('em-cargo');
-  sel.innerHTML = '<option value="">Seleccionar cargo...</option>';
-  if (area) area.positions.forEach(p => sel.insertAdjacentHTML('beforeend', `<option value="${p}">${p}</option>`));
+// Cargos de un área: los del catálogo del área + los que ya tienen sus colaboradores
+function cargosDeArea(areaId) {
+  const area = SC.areas.find(a => String(a.id) === String(areaId));
+  const vistos = new Set(), lista = [];
+  const add = c => { const t = String(c || '').trim(); if (t && !vistos.has(t.toLowerCase())) { vistos.add(t.toLowerCase()); lista.push(t); } };
+  (area?.positions || []).forEach(add);
+  SC.empleados.filter(e => String(e.areaId) === String(areaId) && e.status !== 'retirado').map(e => e.cargo).sort().forEach(add);
+  return lista;
 }
+// Llena el select de cargos; "actual" se agrega si no está (al editar nunca se pierde el cargo)
+function updateEmpPositions(actual) {
+  const aId = document.getElementById('em-area').value;
+  const sel = document.getElementById('em-cargo');
+  const lista = aId ? cargosDeArea(aId) : [];
+  if (actual && !lista.some(c => c.toLowerCase() === String(actual).trim().toLowerCase())) lista.unshift(String(actual).trim());
+  sel.innerHTML = '<option value="">Seleccionar cargo...</option>' +
+    lista.map(p => `<option value="${escH(p)}">${escH(p)}</option>`).join('') +
+    (aId ? '<option value="__otro__">➕ Otro cargo…</option>' : '');
+  if (actual) sel.value = lista.find(c => c.toLowerCase() === String(actual).trim().toLowerCase()) || '';
+  empCargoOtro();
+}
+function empCargoOtro() {
+  const sel = document.getElementById('em-cargo'), inp = document.getElementById('em-cargo-otro');
+  if (!inp) return;
+  const otro = sel?.value === '__otro__';
+  inp.style.display = otro ? '' : 'none';
+  if (otro) setTimeout(() => inp.focus(), 50); else inp.value = '';
+}
+window.empCargoOtro = empCargoOtro;
+window.cargosDeArea = cargosDeArea;
 
 function updateCandPositions() {
   const aId = parseInt(document.getElementById('c-area').value);
@@ -1817,6 +1840,7 @@ function openAddEmpModal() {
   ['em-name','em-cedula','em-email','em-phone','em-dir'].forEach(id => document.getElementById(id).value='');
   document.getElementById('em-area').value='';
   document.getElementById('em-cargo').innerHTML='<option value="">Seleccionar cargo...</option>';
+  const _co = document.getElementById('em-cargo-otro'); if (_co) { _co.value=''; _co.style.display='none'; }
   document.getElementById('em-empresa').value='';
   document.getElementById('em-salario').value='';
   document.getElementById('em-contrato-tipo').value='indefinido';
@@ -1844,8 +1868,7 @@ function openEditEmpModal(empId) {
   document.getElementById('em-salario').value = emp.salario||'';
   // Set area/cargo/empresa
   document.getElementById('em-area').value = emp.areaId||'';
-  updateEmpPositions();
-  setTimeout(() => { document.getElementById('em-cargo').value = emp.cargo||''; }, 50);
+  updateEmpPositions(emp.cargo);
   document.getElementById('em-empresa').value = emp.empresaId||'';
   // Cargar tipo vinculación y fecha retiro
   const tvEl = document.getElementById('em-tipo-vinculacion');
@@ -1991,7 +2014,20 @@ function saveEmpleado() {
   const name = document.getElementById('em-name').value.trim();
   const cedula = document.getElementById('em-cedula').value.trim();
   const areaId = parseInt(document.getElementById('em-area').value);
-  const cargo = document.getElementById('em-cargo').value;
+  let cargo = document.getElementById('em-cargo').value;
+  // "Otro cargo…": se toma lo escrito y se agrega al catálogo del área
+  const cargoNuevo = cargo === '__otro__';
+  if (cargoNuevo) {
+    cargo = (document.getElementById('em-cargo-otro')?.value || '').trim().replace(/\s+/g, ' ');
+    if (!cargo) { showNotif('Escribe el nombre del nuevo cargo', 'error'); return; }
+    const ya = cargosDeArea(areaId).find(c => c.toLowerCase() === cargo.toLowerCase());
+    if (ya) cargo = ya;
+    else sbFetch('rpc/areas_agregar_cargo', 'POST', { p_id: areaId, p_cargo: cargo }).then(r => {
+      if (r === null) return;
+      const a = SC.areas.find(x => String(x.id) === String(areaId));
+      if (a && !(a.positions||[]).includes(cargo)) a.positions = [...(a.positions||[]), cargo];
+    });
+  }
   const empresaId = document.getElementById('em-empresa').value;
   if (!name || !cedula || !areaId || !cargo || !empresaId) { showNotif('Completa los campos obligatorios', 'error'); return; }
 
@@ -6605,8 +6641,7 @@ function abrirVincularEmpleado(candId) {
 
   // Área y cargo del candidato (no editable)
   document.getElementById('em-area').value = c.areaId||'';
-  updateEmpPositions();
-  setTimeout(() => { document.getElementById('em-cargo').value = c.cargo||''; }, 50);
+  updateEmpPositions(c.cargo);
 
   // EMPRESA: dejar vacío para que RRHH seleccione la empresa contratante
   //          ya que el mismo candidato puede ir a cualquier empresa del grupo
@@ -8919,7 +8954,7 @@ function renderAreas() {
       <tr>
         <td style="font-size:20px">${a.icon}</td>
         <td style="font-weight:600">${escH(a.name)}</td>
-        <td class="text-sm text-muted">${a.desc}</td>
+        <td class="text-sm text-muted">${escH(a.desc||'')}</td>
         <td><span class="badge badge-navy">${empCnt}</span></td>
         <td><span class="badge badge-blue">${candCnt}</span></td>
         <td>${can('write')?`<button class="btn btn-ghost btn-sm" onclick="editArea(${a.id})">✏️</button>`:'—'}</td>
@@ -8941,23 +8976,50 @@ function renderAreaPosTags() {
   document.getElementById('a-pos-tags').innerHTML = SC.areaPositions.map((p,i)=>`<div class="tag">${p}<span class="tag-rm" onclick="removeAreaPos(${i})">✕</span></div>`).join('');
 }
 
-function saveArea() {
+// Las áreas se guardan en Supabase (antes quedaban solo en memoria y se perdían al recargar)
+async function saveArea() {
   const name = document.getElementById('a-name').value.trim();
   if (!name) { showNotif('Ingresa el nombre del área','error'); return; }
-  if (SC.areaEditId) {
-    const a = SC.areas.find(a=>a.id===SC.areaEditId);
-    if (a) { a.name=name; a.icon=document.getElementById('a-icon').value||'🏢'; a.desc=document.getElementById('a-desc').value; a.positions=[...SC.areaPositions]; }
-    SC.areaEditId = null;
-  } else {
-    SC.areas.push({ id:Date.now(), icon:document.getElementById('a-icon').value||'🏢', name, desc:document.getElementById('a-desc').value, positions:[...SC.areaPositions], subareas:[] });
-  }
+  // Un cargo escrito y sin Enter también cuenta
+  const pend = document.getElementById('a-pos-input')?.value.trim();
+  if (pend) { SC.areaPositions.push(pend); document.getElementById('a-pos-input').value = ''; }
+  const r = await sbFetch('rpc/areas_guardar', 'POST', {
+    p_id: SC.areaEditId || null, p_name: name, p_icon: document.getElementById('a-icon').value || '🏢',
+    p_desc: document.getElementById('a-desc').value || '', p_positions: [...SC.areaPositions],
+  });
+  if (!r || !r.id) return;   // sbFetch ya mostró el motivo
+  areaDesdeFila(r);
+  SC.areaEditId = null;
   SC.areaPositions = [];
   closeModal('modal-add-area');
   showNotif('Área guardada ✅');
   renderAreas();
   populateSelects();
 }
+function areaDesdeFila(r) {
+  const pos = Array.isArray(r.positions) ? r.positions : [];
+  const a = SC.areas.find(x => String(x.id) === String(r.id));
+  if (a) Object.assign(a, { name: r.name, icon: r.icon || a.icon, desc: r.descripcion ?? a.desc ?? '', positions: pos.length ? pos : (a.positions || []) });
+  else SC.areas.push({ id: Number(r.id), icon: r.icon || '🏢', name: r.name, desc: r.descripcion || '', positions: pos, subareas: [] });
+}
+async function cargarAreasDB() {
+  const filas = await sbFetch('areas', 'GET', null, '?select=*&order=id');
+  if (!Array.isArray(filas) || !filas.length) return;
+  filas.filter(f => f.activo !== false).forEach(areaDesdeFila);
+  try { populateSelects(); } catch (e) {}
+  if (SC.currentView === 'areas') renderAreas();
+}
+window.cargarAreasDB = cargarAreasDB;
 
+// "+ Nueva Área": siempre en blanco (antes conservaba el área editada y la sobrescribía)
+function openNuevaArea() {
+  SC.areaEditId = null; SC.areaPositions = [];
+  document.getElementById('modal-area-title').textContent = 'Nueva Área';
+  ['a-icon','a-name','a-desc','a-pos-input'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  renderAreaPosTags();
+  openModal('modal-add-area');
+}
+window.openNuevaArea = openNuevaArea;
 function editArea(id) {
   const a = SC.areas.find(a=>a.id===id);
   if (!a) return;
@@ -8965,7 +9027,7 @@ function editArea(id) {
   document.getElementById('modal-area-title').textContent = 'Editar Área';
   document.getElementById('a-icon').value = a.icon;
   document.getElementById('a-name').value = a.name;
-  document.getElementById('a-desc').value = a.desc;
+  document.getElementById('a-desc').value = a.desc||'';
   renderAreaPosTags();
   openModal('modal-add-area');
 }
@@ -11513,6 +11575,7 @@ async function loginConAuth(usuarioTxt, password, errorElId) {
   startApp();
   // Contraseña temporal asignada por RRHH: hay que cambiarla ya
   if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
+  cargarAreasDB();
   if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
   return true;
 }
@@ -11532,6 +11595,7 @@ async function restaurarSesionAuth() {
     SC.user = perfil;
     startApp();
     if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
+    cargarAreasDB();
     if (typeof revisarPasswordTemporal === 'function') revisarPasswordTemporal();
     return true;
   } catch(e) { guardarSesion(null); return false; }

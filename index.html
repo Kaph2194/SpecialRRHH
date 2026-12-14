@@ -608,7 +608,7 @@
     <div id="view-areas" class="view">
       <div class="section-header mb-4">
         <div class="section-title">Áreas <span>Organizacionales</span></div>
-        <button class="btn btn-primary btn-sm" id="btn-add-area" onclick="openModal('modal-add-area')">+ Nueva Área</button>
+        <button class="btn btn-primary btn-sm" id="btn-add-area" onclick="openNuevaArea()">+ Nueva Área</button>
       </div>
       <div class="glass-card p-4">
         <div class="table-wrap"><table class="data-table">
@@ -1036,7 +1036,8 @@
         <div class="form-group"><label class="form-label">Correo Electrónico</label><input class="form-input" id="em-email" type="email" placeholder="correo@empresa.com"></div>
         <div class="form-group"><label class="form-label">Teléfono</label><input class="form-input" id="em-phone" placeholder="+57 300 000 0000"></div>
         <div class="form-group"><label class="form-label">Área *</label><select class="form-select" id="em-area" onchange="updateEmpPositions()"><option value="">Seleccionar área...</option></select></div>
-        <div class="form-group"><label class="form-label">Cargo *</label><select class="form-select" id="em-cargo"><option value="">Seleccionar cargo...</option></select></div>
+        <div class="form-group"><label class="form-label">Cargo *</label><select class="form-select" id="em-cargo" onchange="empCargoOtro()"><option value="">Seleccionar cargo...</option></select>
+          <input class="form-input mt-1" id="em-cargo-otro" style="display:none" maxlength="80" placeholder="Escribe el nuevo cargo"></div>
         <div class="form-group"><label class="form-label">Empresa Contratante *</label><select class="form-select" id="em-empresa"><option value="">Seleccionar empresa...</option></select></div>
         <div class="form-group"><label class="form-label">Fecha de Ingreso *</label><input class="form-input" id="em-fecha" type="date"></div>
         <div class="form-group"><label class="form-label">Tipo de Contrato</label><select class="form-select" id="em-contrato-tipo">
@@ -3118,7 +3119,7 @@ function handlePermDrop(e) {
 }
 </script>
 
-<script src="app.js?v=57"></script>
+<script src="app.js?v=58"></script>
 <script src="periodos.js?v=1"></script>
 <script src="ficha_empleado.js?v=2"></script>
 <script src="hseq.js?v=4"></script>
