@@ -181,6 +181,8 @@ async function guardarPasswordObligatorio() {
     if (SC.user) SC.user.debeCambiarPassword = false;
     SC._pwObligatorio = false;
     closeModal('modal-password-obligatorio');
+    // Después de la contraseña sigue la foto obligatoria (ficha_empleado.js)
+    if (!SC._pwRecuperacion && typeof fichaRevisarFoto === 'function') setTimeout(fichaRevisarFoto, 800);
     registrarAuditoria('cambio_password','sesion', SC.user?.id || '', '');
 
     if (SC._pwRecuperacion) {
@@ -201,12 +203,23 @@ async function guardarPasswordObligatorio() {
 }
 window.guardarPasswordObligatorio = guardarPasswordObligatorio;
 
-// Se llama al terminar el login. Si la clave es temporal, obliga a cambiarla.
-function revisarPasswordTemporal() {
+// Se llama al terminar el login. Obliga a cambiar la contraseña si es
+// temporal (asignada por RRHH) o si sigue siendo el número de cédula.
+// Luego pide la foto de perfil si el colaborador no tiene.
+async function revisarPasswordTemporal() {
   if (SC.user?.debeCambiarPassword) {
     setTimeout(() => abrirCambioObligatorio(), 600);
     return true;
   }
+  let esCedula = false;
+  try { esCedula = (await sbFetch('rpc/mi_password_es_cedula', 'POST', {})) === true; } catch (e) {}
+  if (esCedula) {
+    if (SC.user) SC.user.debeCambiarPassword = true;
+    setTimeout(() => abrirCambioObligatorio('Cambia tu contraseña',
+      'Tu contraseña sigue siendo tu número de cédula. Por seguridad, define una contraseña propia para continuar.'), 600);
+    return true;
+  }
+  if (typeof fichaRevisarFoto === 'function') setTimeout(fichaRevisarFoto, 900);
   return false;
 }
 window.revisarPasswordTemporal = revisarPasswordTemporal;

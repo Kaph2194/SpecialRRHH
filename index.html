@@ -208,6 +208,7 @@
           <option value="activo">✅ Activos</option>
           <option value="retirado">🔴 Retirados</option>
           <option value="sancionado">⚠️ Sancionados</option>
+          <option value="ficha_incompleta">📝 Fichas por completar</option>
         </select>
         <select id="filter-vinculacion" class="form-select" onchange="renderEmpleados()" style="width:150px">
           <option value="">Todos los tipos</option>
@@ -1094,6 +1095,11 @@
             <option>AV Villas</option>
             <option>Bancoomeva</option>
             <option>Lulo Bank</option>
+            <option>Banco Caja Social</option>
+            <option>Nu</option>
+            <option>Banco de Occidente</option>
+            <option>Banco Falabella</option>
+            <option>Itaú</option>
             <option>Otro</option>
           </select>
         </div>
@@ -3107,12 +3113,13 @@ function handlePermDrop(e) {
 }
 </script>
 
-<script src="app.js?v=55"></script>
+<script src="app.js?v=56"></script>
 <script src="periodos.js?v=1"></script>
+<script src="ficha_empleado.js?v=1"></script>
 <script src="hseq.js?v=4"></script>
 <script src="pendientes.js?v=2"></script>
 <script src="buzon.js?v=2"></script>
-<script src="password.js?v=2"></script>
+<script src="password.js?v=3"></script>
 <script src="disciplinarios_adjuntos.js?v=2"></script>
 <script src="notificaciones.js?v=8"></script>
 <script src="permisos_aclaraciones.js?v=1"></script>
@@ -3124,7 +3131,7 @@ function handlePermDrop(e) {
 <script src="sgd.js?v=2"></script>
 <script src="gerencia.js?v=4"></script>
 <script src="comite.js?v=4"></script>
-<script src="lideres.js?v=4"></script>
+<script src="lideres.js?v=5"></script>
 <script src="lideres_area.js?v=3"></script>
 <script src="vacantes.js?v=2"></script>
 <script src="modulos.js?v=1"></script>
