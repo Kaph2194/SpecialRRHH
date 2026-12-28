@@ -355,6 +355,7 @@ function renderHSEQ(tab) {
 
   const tabs = [
     ['docs',           '📜 Políticas y Formatos'],
+    ['sst',            '📋 Estándares mínimos (Res. 0312)'],
     ['capacitaciones', '🎓 Inducciones y Capacitaciones'],
     ['certificados',   '📑 Certificados de Colaboradores'],
     ['copasst',        '🦺 COPASST'],
@@ -398,6 +399,7 @@ function renderHSEQTabContent() {
   else if (currentHseqTab === 'copasst')   c.innerHTML = buildComiteHTML('copasst', hseqSoloLectura());
   else if (currentHseqTab === 'cocolab')   c.innerHTML = buildComiteHTML('cocolab', hseqSoloLectura());
   else if (currentHseqTab === 'iso')       renderHSEQISO(c);
+  else if (currentHseqTab === 'sst')       { if (typeof renderSST === 'function') renderSST(c); }
 }
 
 // ─── 1 · POLÍTICAS, FORMATOS Y PROCEDIMIENTOS ──────────────────
@@ -972,7 +974,7 @@ window.asignacionesDeEmpleado = asignacionesDeEmpleado;
 function capacitacionCardHTML(a, cap, modo) {
   const t   = TIPOS_CAPACITACION[cap.tipo] || { label:cap.tipo, icon:'🎓', color:'var(--navy)' };
   const vig = hseqVigencia(a, cap);
-  const gestor = modo === 'ficha' && (puedeGestionarHSEQ() || esRRHHoAdmin());
+  const gestor = modo === 'ficha' && (puedeGestionarHSEQ() || esRRHHSinGerencia());
 
   const estadoBadge = a.estado === 'completada'
     ? '<span class="badge badge-green">✅ Completada</span>'
@@ -1112,7 +1114,7 @@ window.renderPortalCapacitaciones = renderPortalCapacitaciones;
 // ── Ficha del empleado: pestaña "Inducción y Capacitación" ──
 function renderEmpCapacitaciones(emp, container) {
   if (!emp) { container.innerHTML = '<div class="text-muted">No se encontró empleado.</div>'; return; }
-  const gestor = puedeGestionarHSEQ() || esRRHHoAdmin();
+  const gestor = puedeGestionarHSEQ() || esRRHHSinGerencia();
   const lista  = asignacionesDeEmpleado(emp.id);
   const hechas = lista.filter(x => x.a.estado === 'completada').length;
   const pct    = lista.length ? Math.round(hechas / lista.length * 100) : 0;
@@ -1525,7 +1527,7 @@ window.guardarAsignacionCap = guardarAsignacionCap;
 
 // Asignar desde la ficha de un colaborador concreto
 function openAsignarCapEmpModal(empId) {
-  if (!puedeGestionarHSEQ() && !esRRHHoAdmin()) { showNotif('No tienes permiso para asignar capacitaciones', 'error'); return; }
+  if (!puedeGestionarHSEQ() && !esRRHHSinGerencia()) { showNotif('No tienes permiso para asignar capacitaciones', 'error'); return; }
   const emp = SC.empleados.find(e => e.id === empId);
   if (!emp) return;
   SC._asigEmpId = empId;
@@ -1564,7 +1566,7 @@ async function guardarAsignacionCapEmp() {
 window.guardarAsignacionCapEmp = guardarAsignacionCapEmp;
 
 async function eliminarAsignacionCap(asigId) {
-  if (!puedeGestionarHSEQ() && !esRRHHoAdmin()) return;
+  if (!puedeGestionarHSEQ() && !esRRHHSinGerencia()) return;
   const a = (SC.capAsignaciones || []).find(x => x.id === asigId);
   if (!a || !confirm('¿Quitar esta capacitación al colaborador? También se pierde el registro del certificado.')) return;
   SC.capAsignaciones = SC.capAsignaciones.filter(x => x.id !== asigId);
@@ -1585,7 +1587,7 @@ async function subirCertificadoCap(asigId, e) {
   if (!a) return;
   // El colaborador solo puede cargar el suyo
   const esPropio = SC.user?.empId === a.empId;
-  if (!esPropio && !puedeGestionarHSEQ() && !esRRHHoAdmin()) {
+  if (!esPropio && !puedeGestionarHSEQ() && !esRRHHSinGerencia()) {
     showNotif('No puedes cargar certificados de otro colaborador', 'error'); return;
   }
   if (!esArchivoPDF(f)) {
@@ -1614,7 +1616,7 @@ async function subirCertificadoCap(asigId, e) {
 window.subirCertificadoCap = subirCertificadoCap;
 
 async function validarCertificadoCap(asigId, aprobar) {
-  if (!puedeGestionarHSEQ() && !esRRHHoAdmin()) { showNotif('Solo HSEQ valida certificados', 'error'); return; }
+  if (!puedeGestionarHSEQ() && !esRRHHSinGerencia()) { showNotif('Solo HSEQ valida certificados', 'error'); return; }
   const a = (SC.capAsignaciones || []).find(x => x.id === asigId);
   if (!a) return;
 
@@ -2188,7 +2190,7 @@ function openCertExternoModal(empId, id) {
   const destino = c?.empId || empId || SC.user?.empId;
   if (!destino) { showNotif('No se identificó el colaborador', 'error'); return; }
   // El colaborador solo carga los suyos
-  if (destino !== SC.user?.empId && !puedeGestionarHSEQ() && !esRRHHoAdmin()) {
+  if (destino !== SC.user?.empId && !puedeGestionarHSEQ() && !esRRHHSinGerencia()) {
     showNotif('No puedes cargar certificados de otro colaborador', 'error'); return;
   }
   SC._certExtEmpId = destino;
@@ -2275,7 +2277,7 @@ async function guardarCertExterno() {
 window.guardarCertExterno = guardarCertExterno;
 
 async function validarCertExterno(id, aprobar) {
-  if (!puedeGestionarHSEQ() && !esRRHHoAdmin()) { showNotif('Solo HSEQ valida certificados', 'error'); return; }
+  if (!puedeGestionarHSEQ() && !esRRHHSinGerencia()) { showNotif('Solo HSEQ valida certificados', 'error'); return; }
   const c = (SC.certExternos || []).find(x => x.id === id);
   if (!c) return;
   if (!aprobar) {
@@ -2300,7 +2302,7 @@ async function eliminarCertExterno(id) {
   const c = (SC.certExternos || []).find(x => x.id === id);
   if (!c) return;
   const propio = c.empId === SC.user?.empId;
-  if (!propio && !puedeGestionarHSEQ() && !esRRHHoAdmin()) return;
+  if (!propio && !puedeGestionarHSEQ() && !esRRHHSinGerencia()) return;
   if (propio && c.estado === 'aprobado' && !puedeGestionarHSEQ()) {
     showNotif('Un certificado ya validado solo lo puede eliminar HSEQ', 'error'); return;
   }
@@ -2316,7 +2318,7 @@ window.eliminarCertExterno = eliminarCertExterno;
 // ─── TARJETA DE UN CERTIFICADO EXTERNO ─────────────────────────
 function certExternoCardHTML(c, modo) {
   const t = TIPOS_CERT_EXTERNO[c.tipo] || { label:c.tipo, icon:'📄' };
-  const gestor = (modo !== 'portal') && (puedeGestionarHSEQ() || esRRHHoAdmin());
+  const gestor = (modo !== 'portal') && (puedeGestionarHSEQ() || esRRHHSinGerencia());
   const propio = c.empId === SC.user?.empId;
   const badge = {
     aprobado:  '<span class="badge badge-green">✅ Validado</span>',
@@ -2367,7 +2369,7 @@ window.certExternoCardHTML = certExternoCardHTML;
 function bloqueCertExternos(empId, modo) {
   const lista = (SC.certExternos || []).filter(c => c.empId === empId)
     .sort((a,b) => (b.fechaEmision || '').localeCompare(a.fechaEmision || ''));
-  const puedeCargar = (empId === SC.user?.empId) || puedeGestionarHSEQ() || esRRHHoAdmin();
+  const puedeCargar = (empId === SC.user?.empId) || puedeGestionarHSEQ() || esRRHHSinGerencia();
   return `
     <div class="section-header mt-6 mb-3">
       <div class="section-title" style="font-size:15px">📄 Otros cursos y <span>certificados</span></div>

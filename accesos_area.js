@@ -19,7 +19,7 @@ const AA_ORDEN_NIVEL = { editar: 3, cargar: 2, leer: 1 };
 const AA_NIVEL_TXT = { editar: 'Editar', cargar: 'Cargar', leer: 'Leer' };
 const aaEsc = s => (typeof escH === 'function' ? escH(s) : String(s ?? ''));
 const aaArea = id => (SC.areas || []).find(a => String(a.id) === String(id));
-const aaRRHH = () => ['superadmin', 'analista_rrhh', 'lider_rrhh', 'juridico'].includes(SC.user?.role);   // = fn_es_rrhh
+const aaRRHH = () => ['superadmin', 'analista_rrhh', 'lider_rrhh', 'juridico', 'gerencia'].includes(SC.user?.role);   // = fn_es_rrhh
 const aaLeeTodo = () => ['superadmin', 'analista_rrhh', 'lider_rrhh', 'gerencia', 'juridico'].includes(SC.user?.role);
 
 // ─── Accesos del líder conectado ─────────────────────────────
@@ -183,18 +183,18 @@ function aaSimular(user, fn) {
 const aaF = n => (typeof window[n] === 'function' ? window[n] : null);   // funciones de permisos globales
 const aaLlamar = (n, ...a) => { const f = aaF(n); return typeof f === 'function' ? !!f(...a) : false; };
 function aaFilaMatriz(u) {
-  const rrhh = ['superadmin', 'analista_rrhh', 'lider_rrhh'].includes(u.role);
+  const rrhh = ['superadmin', 'analista_rrhh', 'lider_rrhh', 'gerencia'].includes(u.role);
   const lee = rrhh || ['gerencia', 'juridico'].includes(u.role);
   const lider = u.role === 'lider_area';
   return aaSimular(u, () => {
     const lectura = lider ? scAreasLectura().map(id => aaArea(id)?.name || id) : [];
     return {
       empleados:  rrhh ? 'Editar' : lee ? 'Leer' : lider ? 'Su equipo' : 'Su ficha',
-      nomina:     ['superadmin', 'analista_rrhh', 'lider_rrhh', 'juridico'].includes(u.role) ? 'Editar' : lee ? 'Leer' : '—',
+      nomina:     ['superadmin', 'analista_rrhh', 'lider_rrhh', 'juridico', 'gerencia'].includes(u.role) ? 'Editar' : lee ? 'Leer' : '—',
       vacaciones: rrhh ? 'Aprobar' : lee ? 'Leer' : lider ? 'Visto bueno (su área)' : 'Solicitar',
       bodega:     aaLlamar('puedeEditarBodega') ? 'Editar' : aaLlamar('puedeSubirBodega') ? 'Cargar' : 'Leer',
       sgd:        aaLlamar('sgdGestiona') ? 'Editar' : aaLlamar('sgdLeeTodo') ? 'Leer todo' : 'Publicados para él',
-      kpi:        u.role === 'superadmin' ? 'Editar todo' : aaLlamar('sigVeTodo') ? (rrhh ? 'Editar RRHH · Leer todo' : 'Leer todo')
+      kpi:        u.role === 'superadmin' ? 'Editar todo' : aaLlamar('sigVeTodo') ? (aaLlamar('sigPuedeGestionar', 'rrhh') ? 'Editar RRHH · Leer todo' : 'Leer todo')
                   : lider ? 'Editar su área' + (lectura.length ? ' · Leer ' + lectura.join(', ') : '') : '—',
       pesv:       aaLlamar('pesvPuedeEditar') ? 'Editar' : aaLlamar('pesvPuedeVer') ? 'Leer' : '—',
       hseq:       aaLlamar('puedeGestionarHSEQ') ? 'Editar' : aaLlamar('puedeVerHSEQ') ? 'Leer' : '—',

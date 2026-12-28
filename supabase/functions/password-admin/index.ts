@@ -148,7 +148,7 @@ async function perfilDeQuienLlama(req: Request) {
   return perfil;
 }
 
-const PUEDE_RESTABLECER = ['superadmin', 'analista_rrhh', 'lider_rrhh'];
+const PUEDE_RESTABLECER = ['superadmin', 'analista_rrhh', 'lider_rrhh', 'gerencia'];
 
 Deno.serve(async (req) => {
   const origen = req.headers.get('Origin');

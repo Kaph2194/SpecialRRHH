@@ -18,7 +18,7 @@ const VC_EST = {
 };
 const VC_EN_PROCESO = ['pendiente', 'evaluacion', 'apto', 'no_apto'];
 const vcEsc = s => VZ.esc(s ?? '');
-const vcPuedeEditar = () => typeof can === 'function' && can('write') && !['lider_area', 'gerencia'].includes(SC.user?.role);
+const vcPuedeEditar = () => typeof can === 'function' && can('write') && !['lider_area'].includes(SC.user?.role);
 const vcArea = id => SC.areas.find(a => String(a.id) === String(id));
 const vcEmpresa = id => SC.empresas.find(e => String(e.id) === String(id));
 const vcHoy = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };

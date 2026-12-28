@@ -45,7 +45,10 @@ function pendVisible(empId) {
   return typeof empVisibleParaUsuario === 'function' ? empVisibleParaUsuario(empId) : true;
 }
 function pendEsGerencia() { return ['gerencia','ceo','juridico'].includes(SC.user?.role); }
-// Gerencia y jurídica ven TODAS las categorías, pero sin botones de acción.
+// Solo consulta: jurídica y CEO. Gerencia gestiona lo de personal, pero
+// en HSEQ (capacitaciones, certificados) solo hace seguimiento.
+function pendSoloConsulta() { return ['ceo','juridico'].includes(SC.user?.role); }
+// Gerencia y jurídica ven TODAS las categorías.
 // Por eso cada puerta de rol incluye también a la gerencia.
 function verRRHH()  { return pendEsRRHH()       || pendEsGerencia(); }
 function verAdmin() { return pendEsRRHHoAdmin() || pendEsGerencia(); }
@@ -108,7 +111,8 @@ window.pendIr = pendIr;
 function construirPendientes() {
   const G = [];
   const add = g => { if (g.items.length) G.push(g); };
-  const actuar = pendPuedeActuar() && !pendEsGerencia();
+  const actuar = pendPuedeActuar() && !pendSoloConsulta();
+  const actuarHSEQ = actuar && pendEsHSEQ();   // Gerencia: HSEQ solo consulta
 
   // ── 1 · PERMISOS POR APROBAR ─────────────────────────────────
   if (verRRHH() || pendEsLider()) {
@@ -434,7 +438,7 @@ function construirPendientes() {
           sub: cap?.titulo || 'Capacitación',
           extra: 'Certificado cargado el ' + (a.fechaCompletado || '—'),
           dias: pendDiasEspera(a.fechaCompletado),
-          acciones: actuar
+          acciones: actuarHSEQ
             ? pendBtn('validarCertificadoCap', a.empId, [a.id,'true'], '✅', 'Validar certificado', 'btn-primary') +
               `<button class="btn btn-ghost btn-sm" onclick="pendIr('hseq')" title="Revisar">→</button>`
             : `<button class="btn btn-ghost btn-sm" onclick="pendIr('hseq')">→</button>`,
@@ -602,9 +606,9 @@ function renderCentroPendientes(container) {
       }).join('')}
     </div>`;
 
-  if (pendEsGerencia()) {
+  if (pendSoloConsulta()) {
     html += `<div class="readonly-banner mb-4"><span>🔒</span>
-      <span>Vista de seguimiento. La gestión la realizan Recursos Humanos, los líderes de área y HSEQ.</span></div>`;
+      <span>Vista de seguimiento. La gestión la realizan Recursos Humanos, Gerencia, los líderes de área y HSEQ.</span></div>`;
   }
 
   html += '<div style="display:flex;flex-direction:column;gap:14px">';

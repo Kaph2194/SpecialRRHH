@@ -228,7 +228,7 @@ let USERS = [
 
   { id:'u4', user:'gerencia',     
     name:'Gerencia',              role:'gerencia',
-    roleName:'Gerencia',          canWrite:false },
+    roleName:'Gerencia',          canWrite:true },
 
   { id:'u4b', user:'juridica',    
     name:'Jurídica',              role:'juridico',
@@ -1061,7 +1061,7 @@ function startApp() {
   document.getElementById('sf-role').textContent = u.roleName;
 
   const badge = document.getElementById('mode-badge');
-  if (!u.canWrite || u.role === 'gerencia') {
+  if (!u.canWrite) {
     badge.textContent = 'SOLO LECTURA';
     badge.className = 'mode-badge ro';
     const banner = document.getElementById('readonly-banner');
@@ -1108,7 +1108,6 @@ function startApp() {
 
 function can(action) {
   if (!SC.user) return false;
-  if (SC.user.role === 'gerencia') return false;
   // lider_area solo puede escribir novedades/permisos de su área
   if (SC.user.role === 'lider_area') return action === 'write' ? true : false;
   return SC.user.canWrite;
@@ -1118,8 +1117,13 @@ function can(action) {
 // Regla de negocio: SOLO Recursos Humanos aprueba o rechaza.
 // El líder de área los ve (para planear su equipo) pero NO decide.
 function esRRHH() {
-  return ['superadmin','analista_rrhh','lider_rrhh','juridico'].includes(SC.user?.role);
+  return ['superadmin','analista_rrhh','lider_rrhh','juridico','gerencia'].includes(SC.user?.role);
 }
+// Gerencia gestiona todo lo de personal (empleados, permisos, vacaciones,
+// nómina, disciplinarios…), pero en la bodega y gestión documental, SIG,
+// PESV, HSEQ y KPI de las áreas solo consulta.
+function esGerencia() { return SC.user?.role === 'gerencia'; }
+window.esGerencia = esGerencia;
 window.esRRHH = esRRHH;
 
 // Permiso "menor": por horas y de duración < 2h → lo aprueba el jefe directo
@@ -1179,8 +1183,12 @@ const CAMPOS_SOLO_RRHH = ['name','cedula','email','phone','dir','fechaIngreso',
   'tipoCuenta','subsidioTransporte','dotacion','fechaRetiro'];
 
 function esRRHHoAdmin() {
-  return ['superadmin','analista_rrhh','lider_rrhh','juridico'].includes(SC.user?.role);
+  return ['superadmin','analista_rrhh','lider_rrhh','juridico','gerencia'].includes(SC.user?.role);
 }
+// RRHH sin Gerencia: para los módulos donde Gerencia solo consulta
+// (bodega documental, HSEQ, SIG, PESV, KPI)
+function esRRHHSinGerencia() { return esRRHHoAdmin() && !esGerencia(); }
+window.esRRHHSinGerencia = esRRHHSinGerencia;
 // El líder de HSEQ (área 14) NO gestiona personal: solo su portal de
 // empleado y la carga de documentos a la bodega documental.
 function esLiderHSEQ() {
@@ -1194,8 +1202,8 @@ function esSoloLiderHSEQ() {
 }
 window.esSoloLiderHSEQ = esSoloLiderHSEQ;
 // Solo RRHH y superadmin editan o eliminan documentos de la bodega
-function puedeEditarBodega() { return esRRHHoAdmin() || (typeof scNivel === 'function' && scNivel('bodega') === 'editar'); }
-function puedeSubirBodega()  { return esRRHHoAdmin() || esLiderHSEQ() || (typeof scTieneAcceso === 'function' && scTieneAcceso('bodega')); }
+function puedeEditarBodega() { return esRRHHSinGerencia() || (typeof scNivel === 'function' && scNivel('bodega') === 'editar'); }
+function puedeSubirBodega()  { return esRRHHSinGerencia() || esLiderHSEQ() || (typeof scTieneAcceso === 'function' && scTieneAcceso('bodega')); }
 window.esLiderHSEQ      = esLiderHSEQ;
 window.puedeEditarBodega= puedeEditarBodega;
 window.puedeSubirBodega = puedeSubirBodega;
@@ -1511,13 +1519,13 @@ function showView(viewId) {
   else if (viewId === 'areas') { renderAreas(); }
   else if (viewId === 'matriz-accesos') { if (typeof renderMatrizAccesos === 'function') renderMatrizAccesos(); }
   else if (viewId === 'perfiles-cargo')    { renderPerfilesCargo(); }
-  else if (viewId === 'novedades-diarias') { renderNovedadesDiarias(); }
+  else if (viewId === 'novedades-diarias') { renderNovedadesDiarias(); actions.innerHTML = btnExcelNomina(); }
   else if (viewId === 'novedades-area')    { renderNovedadesAreaCalendar(); }
   else if (viewId === 'malla-area')        { showView('novedades-area'); renderMallaArea(); }
   else if (viewId === 'descuentos')        { renderDescuentos(); }
   else if (viewId === 'denuncias-admin')   { renderDenunciasAdmin(); }
-  else if (viewId === 'vacaciones-admin')  { renderVacacionesAdmin(); }
-  else if (viewId === 'nomina-formatos')   { renderNominaFormatos(); }
+  else if (viewId === 'vacaciones-admin')  { renderVacacionesAdmin(); actions.innerHTML = btnExcelNomina(); }
+  else if (viewId === 'nomina-formatos')   { renderNominaFormatos(); actions.innerHTML = btnExcelNomina(); }
   else if (viewId === 'reporteria')        { renderReporteria(); }
   else if (viewId === 'solicitudes-cert')  { renderSolicitudesCert(); }
   else if (viewId === 'solicitudes-cambio'){ renderSolicitudesCambio(); }
@@ -1556,11 +1564,15 @@ function setupBodegaActions(el) {
     el.innerHTML = '';
   }
 }
+// Botón «Excel para nómina» (exportar_nomina.js)
+const btnExcelNomina = () => (typeof enBotonExportar === 'function' ? enBotonExportar() : '');
 function setupPermActions(el) {
-  if (can('write')) el.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openAdminPermisoModal()">+ Registrar Permiso</button>`;
+  el.innerHTML = btnExcelNomina()
+    + (can('write') ? ` <button class="btn btn-primary btn-sm" onclick="openAdminPermisoModal()">+ Registrar Permiso</button>` : '');
 }
 function setupIncapActions(el) {
-  if (can('write')) el.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openAdminIncapModal()">+ Radicar Incapacidad</button>`;
+  el.innerHTML = btnExcelNomina()
+    + (can('write') ? ` <button class="btn btn-primary btn-sm" onclick="openAdminIncapModal()">+ Radicar Incapacidad</button>` : '');
 }
 
 // ─── SELECTS POPULATE ────────────────────────────────────
@@ -4288,7 +4300,7 @@ function actualizarPermiso(id, status) {
 // nuevo. La clasificación de nómina se conserva; la decisión y
 // quién la tomó se borran, y queda el rastro en la auditoría.
 function puedeRevertirPermiso() {
-  return ['superadmin','analista_rrhh','lider_rrhh'].includes(SC.user?.role);
+  return ['superadmin','analista_rrhh','lider_rrhh','gerencia'].includes(SC.user?.role);
 }
 window.puedeRevertirPermiso = puedeRevertirPermiso;
 
@@ -6210,7 +6222,7 @@ function openDiscDetail(id) {
   if (!el) return;
 
   const idxActual   = ETAPAS_DISCIPLINARIO.findIndex(e => e.key === d.etapaActual);
-  const esRH        = ['superadmin','analista_rrhh','lider_rrhh'].includes(SC.user?.role);
+  const esRH        = ['superadmin','analista_rrhh','lider_rrhh','gerencia'].includes(SC.user?.role);
   const esJuridico  = ['juridico','ceo','gerencia','superadmin'].includes(SC.user?.role);
   const esGerencia  = SC.user?.role === 'gerencia';
   const puedeAvanzar= esRH && d.estado !== 'cerrado';
@@ -8667,7 +8679,6 @@ window.saveMalla              = saveMalla;
 function buildPerfilCargoEmpHTML(emp) {
   // Solo visible para roles admin
   if (SC.user?.role === 'empleado') return '';
-  if (SC.user?.role === 'gerencia') return '';  // gerencia puede ver solo lectura si se quiere habilitar
   const perfil = SC.perfilesCargo[emp.cargo] || SC.perfilesCargo[(emp.cargo||'').trim()];
   if (!perfil) {
     return `<div class="glass-card p-4 mt-4" style="border-left:4px solid #e5e7eb">
@@ -11217,7 +11228,7 @@ async function registrarAuditoria(accion, entidad, entidadId, detalle) {
 // Regla de negocio: SOLO Financiera (área 5) y Recursos Humanos pueden subirlos.
 function puedeSubirNominaMensual() {
   const r = SC.user?.role;
-  if (['superadmin','analista_rrhh','lider_rrhh'].includes(r)) return true;      // RRHH
+  if (['superadmin','analista_rrhh','lider_rrhh','gerencia'].includes(r)) return true;      // RRHH y Gerencia
   if (r === 'lider_area' && scEsMiArea('5'))   return true;      // Financiera
   return false;
 }
@@ -11618,7 +11629,7 @@ async function cargarPerfil() {
     name:     p.nombre || SC.empleados.find(e => e.id === empId)?.name || 'Usuario',
     role:     p.rol,
     roleName: NOMBRE_ROL[p.rol] || p.rol,
-    canWrite: !['gerencia'].includes(p.rol),
+    canWrite: true,   // Gerencia también gestiona (solo lectura en documental, SIG, PESV, HSEQ y KPI)
     areaId:   p.area_id || null,
     areas,                       // ['5','3'] — todas sus áreas de líder
     areasTipo,                   // { '5':'titular', '3':'encargo' }

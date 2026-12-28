@@ -9,7 +9,7 @@
 
 const FE_SMMLV = 1750905;   // salario mínimo 2026
 const feE = s => (typeof escH === 'function' ? escH(s) : String(s ?? ''));
-const feRRHH = () => ['superadmin', 'analista_rrhh', 'lider_rrhh'].includes(SC.user?.role);
+const feRRHH = () => ['superadmin', 'analista_rrhh', 'lider_rrhh', 'gerencia'].includes(SC.user?.role);
 const feVeFicha = () => ['superadmin', 'analista_rrhh', 'lider_rrhh', 'gerencia', 'juridico'].includes(SC.user?.role);
 
 const FE_CAMPOS = [
