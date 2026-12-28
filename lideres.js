@@ -13,7 +13,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const LR = { pendientes: [], lideres: [], ok: null };
-const LR_GESTIONA = () => ['superadmin', 'lider_rrhh', 'analista_rrhh'].includes(SC.user?.role);
+const LR_GESTIONA = () => ['superadmin', 'lider_rrhh', 'analista_rrhh', 'gerencia'].includes(SC.user?.role);
 const LR_PIDE_CORREO = () => ['lider_area', 'lider_rrhh', 'gerencia'].includes(SC.user?.role);
 const LR_PERSONALES = ['gmail.com', 'hotmail.com', 'hotmail.es', 'outlook.com', 'outlook.es', 'live.com', 'live.com.mx',
   'yahoo.com', 'yahoo.es', 'icloud.com', 'me.com', 'msn.com', 'aol.com', 'protonmail.com', 'proton.me'];

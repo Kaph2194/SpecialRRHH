@@ -31,7 +31,7 @@ function pwEsc(s) {
 function pwHoy() { return (typeof hoyISO === 'function') ? hoyISO() : new Date().toISOString().split('T')[0]; }
 
 function pwPuedeRestablecer() {
-  return ['superadmin','analista_rrhh','lider_rrhh'].includes(SC.user?.role);
+  return ['superadmin','analista_rrhh','lider_rrhh','gerencia'].includes(SC.user?.role);
 }
 window.pwPuedeRestablecer = pwPuedeRestablecer;
 

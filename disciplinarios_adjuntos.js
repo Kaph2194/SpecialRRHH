@@ -22,7 +22,7 @@ const ADJ_DISC_ETAPAS = [
 const ADJ_DISC_CACHE = {};   // discId → [adjuntos]
 
 function puedeGestionarExpedienteDisc() {
-  return ['superadmin','analista_rrhh','lider_rrhh'].includes(SC.user?.role);
+  return ['superadmin','analista_rrhh','lider_rrhh','gerencia'].includes(SC.user?.role);
 }
 window.puedeGestionarExpedienteDisc = puedeGestionarExpedienteDisc;
 

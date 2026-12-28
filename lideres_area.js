@@ -10,7 +10,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const LA = { filas: [], encargos: [], ok: null, filtro: 'todas' };
-const laGestiona = () => ['superadmin', 'lider_rrhh', 'analista_rrhh'].includes(SC.user?.role);
+const laGestiona = () => ['superadmin', 'lider_rrhh', 'analista_rrhh', 'gerencia'].includes(SC.user?.role);
 const laPuedeVer = () => laGestiona() || SC.user?.role === 'gerencia';
 window.laPuedeVer = laPuedeVer;
 const LA_MOTIVO = { vacaciones: '🏖 Vacaciones', incapacidad: '🏥 Incapacidad', permiso: '🗓 Permiso', sin_lider: '🔴 Sin líder titular' };

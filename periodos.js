@@ -9,7 +9,7 @@
 const PL = { porEmp: {} };
 const plRol = () => SC.user?.role;
 function plPuedeVer()    { return ['superadmin', 'analista_rrhh', 'lider_rrhh', 'gerencia', 'juridico'].includes(plRol()); }
-function plPuedeEditar() { return ['superadmin', 'analista_rrhh', 'lider_rrhh'].includes(plRol()); }
+function plPuedeEditar() { return ['superadmin', 'analista_rrhh', 'lider_rrhh', 'gerencia'].includes(plRol()); }
 const plE = s => (typeof escH === 'function' ? escH(s) : String(s ?? ''));
 const plEmpresa = id => (SC.empresas || []).find(e => e.id === id)?.name || (id || '—');
 const plArea = id => (SC.areas || []).find(a => String(a.id) === String(id))?.name || '—';
