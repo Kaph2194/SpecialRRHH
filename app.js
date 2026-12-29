@@ -3999,6 +3999,88 @@ function saveBodegaDoc() {
   });
 }
 
+// ─── FILTRO POR FECHAS (Permisos, Incapacidades, Vacaciones) ──────
+// Una solicitud entra en el período si alguno de sus días cae dentro de
+// él (útil para cruzar con nómina). Períodos rápidos: este mes, el
+// anterior y los últimos 12 meses; o un rango libre.
+const FILTRO_FECHAS = {
+  permisos: { modo: '', desde: '', hasta: '' },
+  incap:    { modo: '', desde: '', hasta: '' },
+  vac:      { modo: '', desde: '', hasta: '' },
+};
+const ffISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function ffMeses() {
+  const hoy = new Date(), out = [];
+  for (let k = 0; k < 12; k++) {
+    const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1);
+    const nom = d.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
+    out.push({ v: `m:${ffISO(d).slice(0, 7)}`, t: (k === 0 ? 'Este mes · ' : k === 1 ? 'Mes anterior · ' : '') + nom.charAt(0).toUpperCase() + nom.slice(1),
+      desde: ffISO(d), hasta: ffISO(new Date(d.getFullYear(), d.getMonth() + 1, 0)) });
+  }
+  return out;
+}
+// Rango activo de un filtro, o null si no filtra
+function ffRango(clave) {
+  const f = FILTRO_FECHAS[clave]; if (!f || !f.modo) return null;
+  if (f.modo === 'rango') return (f.desde || f.hasta) ? { desde: f.desde || '0000-01-01', hasta: f.hasta || '9999-12-31' } : null;
+  const m = ffMeses().find(x => x.v === f.modo);
+  if (m) return { desde: m.desde, hasta: m.hasta };
+  const ym = f.modo.slice(2);   // mes guardado que ya no está en la lista
+  if (/^\d{4}-\d{2}$/.test(ym)) { const [y, mm] = ym.split('-').map(Number); return { desde: `${ym}-01`, hasta: ffISO(new Date(y, mm, 0)) }; }
+  return null;
+}
+// ¿El intervalo [ini, fin] toca el período del filtro?
+function ffEnPeriodo(clave, ini, fin) {
+  const r = ffRango(clave); if (!r) return true;
+  const a = String(ini || '').slice(0, 10); if (!a) return false;
+  const b = String(fin || ini || '').slice(0, 10) || a;
+  return a <= r.hasta && b >= r.desde;
+}
+function ffFinIncap(i) {
+  const n = parseInt(i.dias) || 1;
+  const d = new Date(String(i.fechaInicio || '').slice(0, 10) + 'T00:00:00');
+  if (isNaN(d)) return i.fechaInicio;
+  d.setDate(d.getDate() + n - 1); return ffISO(d);
+}
+function ffBarra(clave, onChange, total, mostrados) {
+  const f = FILTRO_FECHAS[clave];
+  const meses = ffMeses();
+  const extra = f.modo.startsWith('m:') && !meses.some(m => m.v === f.modo) ? `<option value="${f.modo}" selected>${f.modo.slice(2)}</option>` : '';
+  const r = ffRango(clave);
+  return `<div class="ff-barra" data-ff="${clave}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;padding:8px 12px;background:var(--surface);border-radius:10px">
+    <span style="font-size:13px;font-weight:600;color:var(--navy)">📅 Período</span>
+    <select class="form-select ff-modo" style="width:auto;min-width:220px" onchange="ffCambiar('${clave}','modo',this.value,'${onChange}')">
+      <option value="" ${!f.modo ? 'selected' : ''}>Todas las fechas</option>
+      ${meses.map(m => `<option value="${m.v}" ${f.modo === m.v ? 'selected' : ''}>${m.t}</option>`).join('')}${extra}
+      <option value="rango" ${f.modo === 'rango' ? 'selected' : ''}>Rango de fechas…</option>
+    </select>
+    ${f.modo === 'rango' ? `
+      <label class="text-xs text-muted">Desde <input type="date" class="form-input ff-desde" style="width:auto;display:inline-block" value="${f.desde}" onchange="ffCambiar('${clave}','desde',this.value,'${onChange}')"></label>
+      <label class="text-xs text-muted">Hasta <input type="date" class="form-input ff-hasta" style="width:auto;display:inline-block" value="${f.hasta}" onchange="ffCambiar('${clave}','hasta',this.value,'${onChange}')"></label>` : ''}
+    ${r ? `<span class="text-xs text-muted">${mostrados} de ${total} registro(s) entre ${r.desde === '0000-01-01' ? '…' : r.desde} y ${r.hasta === '9999-12-31' ? '…' : r.hasta}</span>
+      <button class="btn btn-ghost btn-sm" onclick="ffLimpiar('${clave}','${onChange}')">✕ Quitar filtro</button>` : ''}
+  </div>`;
+}
+function ffCambiar(clave, campo, valor, onChange) {
+  const f = FILTRO_FECHAS[clave]; if (!f) return;
+  f[campo] = valor || '';
+  if (campo === 'modo' && valor === 'rango' && !f.desde && !f.hasta) {
+    const m = ffMeses()[0]; f.desde = m.desde; f.hasta = m.hasta;
+  }
+  if (typeof window[onChange] === 'function') window[onChange]();
+}
+function ffLimpiar(clave, onChange) {
+  FILTRO_FECHAS[clave] = { modo: '', desde: '', hasta: '' };
+  if (typeof window[onChange] === 'function') window[onChange]();
+}
+// El Excel para nómina arranca con el período que se está consultando
+function ffRangoActual() {
+  const clave = { 'permisos-admin': 'permisos', 'incapacidades-admin': 'incap', 'vacaciones-admin': 'vac' }[SC.currentView];
+  const r = clave && ffRango(clave);
+  return r && r.desde !== '0000-01-01' && r.hasta !== '9999-12-31' ? r : null;
+}
+Object.assign(window, { ffCambiar, ffLimpiar, ffEnPeriodo, ffRango, ffRangoActual, ffFinIncap, FILTRO_FECHAS });
+
 // ─── PERMISOS ─────────────────────────────────────────────
 function aprobarPermisoRapido(id) {
   const p = SC.permisos.find(x => x.id === id);
@@ -4023,7 +4105,8 @@ function renderPermisosAdmin() {
   const tb = document.getElementById('permisos-admin-tbody');
   // Barra de filtros + contador de pendientes
   const cont = document.getElementById('permisos-admin-filtros');
-  const visibles = SC.permisos.filter(p => empVisibleParaUsuario(p.empId));
+  const todosVis = SC.permisos.filter(p => empVisibleParaUsuario(p.empId));
+  const visibles = todosVis.filter(p => ffEnPeriodo('permisos', p.inicio, p.fin || p.inicio));
   const nPend = visibles.filter(p => p.status === 'pendiente').length;
   const nAcl  = visibles.filter(p => p.status === 'aclaracion').length;
   if (cont) {
@@ -4035,7 +4118,8 @@ function renderPermisosAdmin() {
         ${['pendiente','aclaracion','aprobado','rechazado','todos'].map(f => `
           <button class="btn btn-sm filtro-perm-btn ${_filtroPermisos===f?'btn-primary active':'btn-ghost'}" data-f="${f}" onclick="filtrarPermisos('${f}')">
             ${f==='pendiente'?'Pendientes':f==='aclaracion'?'En aclaración':f==='aprobado'?'Aprobados':f==='rechazado'?'Rechazados':'Todos'}</button>`).join('')}
-      </div>`;
+      </div>
+      ${ffBarra('permisos', 'renderPermisosAdmin', todosVis.length, visibles.length)}`;
   }
   // Selector Tabla / Kanban (tablero.js)
   if (typeof tbRenderKanbanPermisos === 'function') tbRenderKanbanPermisos();
@@ -4047,7 +4131,7 @@ function renderPermisosAdmin() {
   if (_filtroPermisos !== 'todos') permsFiltrados = permsFiltrados.filter(p => p.status === _filtroPermisos);
   // Los pendientes primero
   permsFiltrados = permsFiltrados.slice().sort((a,b) => (a.status==='pendiente'?-1:1) - (b.status==='pendiente'?-1:1));
-  if (!permsFiltrados.length) { tb.innerHTML = `<tr><td colspan="8" class="text-muted text-sm" style="text-align:center;padding:24px">No hay permisos ${_filtroPermisos==='todos'?'':'en este estado'}.</td></tr>`; return; }
+  if (!permsFiltrados.length) { tb.innerHTML = `<tr><td colspan="8" class="text-muted text-sm" style="text-align:center;padding:24px">No hay permisos ${_filtroPermisos==='todos'?'':'en este estado'}${ffRango('permisos')?' en el período seleccionado':''}.</td></tr>`; return; }
   permsFiltrados.forEach(p => {
     const emp = SC.empleados.find(e => e.id === p.empId);
     const fechaHora = p.esPorHoras
@@ -4473,12 +4557,18 @@ function formatDatetime72h(now) {
 }
 
 // ─── INCAPACIDADES ────────────────────────────────────────
+window.renderIncapAdmin = renderIncapAdmin;
 function renderIncapAdmin() {
   const tb = document.getElementById('incap-admin-tbody');
+  const todasVis = SC.incapacidades.filter(i => empVisibleParaUsuario(i.empId));
+  const incapsFiltradas = todasVis.filter(i => ffEnPeriodo('incap', i.fechaInicio, ffFinIncap(i)))
+    .sort((a, b) => String(b.fechaInicio || '').localeCompare(String(a.fechaInicio || '')));
+  const fil = document.getElementById('incap-admin-filtros');
+  if (fil) fil.innerHTML = ffBarra('incap', 'renderIncapAdmin', todasVis.length, incapsFiltradas.length);
+  if (!tb) return;
   if (!SC.incapacidades.length) { tb.innerHTML = '<tr><td colspan="7" class="text-muted text-sm" style="text-align:center;padding:24px">No hay incapacidades.</td></tr>'; return; }
   tb.innerHTML = '';
-  const incapsFiltradas = SC.incapacidades.filter(i => empVisibleParaUsuario(i.empId));
-  if (!incapsFiltradas.length) { tb.innerHTML = '<tr><td colspan="7" class="text-muted text-sm" style="text-align:center;padding:24px">No hay incapacidades en tu área.</td></tr>'; return; }
+  if (!incapsFiltradas.length) { tb.innerHTML = `<tr><td colspan="7" class="text-muted text-sm" style="text-align:center;padding:24px">No hay incapacidades ${ffRango('incap') ? 'en el período seleccionado' : 'en tu área'}.</td></tr>`; return; }
   incapsFiltradas.forEach(i => {
     const emp = SC.empleados.find(e => e.id === i.empId);
     const alertEpic = i.requiereEpicrisis && !i.epicrisisData ? '<span class="badge badge-red" style="margin-left:4px">Sin epicrisis</span>' : '';
@@ -4488,7 +4578,7 @@ function renderIncapAdmin() {
         <td>${escH(i.diagnostico)}</td>
         <td class="text-center"><strong>${i.dias}</strong>${i.dias>2?'<br><span class="text-xs text-red">+2d</span>':''}</td>
         <td>${escH(i.eps)}</td>
-        <td class="text-xs text-muted">${i.fechaInicio}</td>
+        <td class="text-xs text-muted">${i.fechaInicio}${(parseInt(i.dias) || 0) > 1 ? ` → ${ffFinIncap(i)}` : ''}</td>
         <td>${statusBadge(i.status)}${alertEpic}</td>
         <td>
           <div class="flex gap-2">
@@ -7723,17 +7813,25 @@ function renderVacacionesAdmin() {
   const misEmps = getMisEmps();
   const hoy     = new Date().toISOString().split('T')[0];
 
+  // Filtro por período: con filtro, solo cuentan las solicitudes que tocan el período
+  const filtrando   = !!ffRango('vac');
+  const vacsArea    = SC.vacaciones.filter(v => misEmps.some(e=>e.id===v.empId));
+  const vacsPer     = vacsArea.filter(v => ffEnPeriodo('vac', v.inicio, v.fin));
+
   // Tarjetas resumen del área
   const totalEmps   = misEmps.length;
   const enVacHoy    = misEmps.filter(e => SC.vacaciones.some(v => v.empId===e.id && v.estado==='aprobado' && v.inicio<=hoy && v.fin>=hoy)).length;
-  const pendientes  = SC.vacaciones.filter(v => misEmps.some(e=>e.id===v.empId) && v.estado==='pendiente').length;
-  const aprobadas   = SC.vacaciones.filter(v => misEmps.some(e=>e.id===v.empId) && v.estado==='aprobado').length;
+  const pendientes  = vacsPer.filter(v => v.estado==='pendiente').length;
+  const aprobadas   = vacsPer.filter(v => v.estado==='aprobado').length;
 
-  // Tarjetas por empleado
-  const filas = misEmps.map(emp => {
+  // Tarjetas por empleado (con filtro: solo quienes tienen vacaciones en el período)
+  const empsVista = filtrando ? misEmps.filter(e => vacsPer.some(v => v.empId===e.id)) : misEmps;
+  const filas = empsVista.map(emp => {
     const vI = calcVacInfo(emp);
     const enVac = SC.vacaciones.some(v => v.empId===emp.id && v.estado==='aprobado' && v.inicio<=hoy && v.fin>=hoy);
-    const historial = SC.vacaciones.filter(v => v.empId===emp.id).sort((a,b)=>(b.fechaSolicitud||'').localeCompare(a.fechaSolicitud||'')).slice(0,3);
+    const historial = (filtrando ? vacsPer : SC.vacaciones).filter(v => v.empId===emp.id)
+      .sort((a,b)=>(filtrando ? (a.inicio||'').localeCompare(b.inicio||'') : (b.fechaSolicitud||'').localeCompare(a.fechaSolicitud||'')))
+      .slice(0, filtrando ? 50 : 3);
 
     return `<div class="glass-card p-4 mb-3">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
@@ -7787,8 +7885,8 @@ function renderVacacionesAdmin() {
   }).join('');
 
   // Bandeja: todas las solicitudes pendientes (aprobar sin entrar a cada empleado)
-  const solPend = SC.vacaciones
-    .filter(v => misEmps.some(e=>e.id===v.empId) && v.estado==='pendiente')
+  const solPend = vacsPer
+    .filter(v => v.estado==='pendiente')
     .sort((a,b)=>(a.inicio||'').localeCompare(b.inicio||''));
   const bandeja = `
     <div class="glass-card p-4 mb-4" style="border:2px solid ${solPend.length?'var(--amber)':'var(--navy-border)'}">
@@ -7815,14 +7913,15 @@ function renderVacacionesAdmin() {
     </div>`;
 
   el.innerHTML = `
+    ${ffBarra('vac', 'renderVacacionesAdmin', vacsArea.length, vacsPer.length)}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px">
       <div class="stat-card"><div class="stat-label">Empleados en área</div><div class="stat-value">${totalEmps}</div></div>
       <div class="stat-card"><div class="stat-label">🏖 De vacaciones hoy</div><div class="stat-value" style="color:var(--blue)">${enVacHoy}</div></div>
-      <div class="stat-card"><div class="stat-label">⏳ Solicitudes pendientes</div><div class="stat-value" style="color:var(--amber)">${pendientes}</div></div>
-      <div class="stat-card"><div class="stat-label">✅ Períodos aprobados</div><div class="stat-value" style="color:var(--green)">${aprobadas}</div></div>
+      <div class="stat-card"><div class="stat-label">⏳ Solicitudes pendientes${filtrando ? ' (período)' : ''}</div><div class="stat-value" style="color:var(--amber)">${pendientes}</div></div>
+      <div class="stat-card"><div class="stat-label">✅ ${filtrando ? 'Aprobadas en el período' : 'Períodos aprobados'}</div><div class="stat-value" style="color:var(--green)">${aprobadas}</div></div>
     </div>
     ${bandeja}
-    ${filas || '<div class="text-muted text-sm p-4">Sin empleados en el área.</div>'}`;
+    ${filas || `<div class="text-muted text-sm p-4">${filtrando ? 'Nadie tiene vacaciones en el período seleccionado.' : 'Sin empleados en el área.'}</div>`}`;
 }
 window.renderVacacionesAdmin = renderVacacionesAdmin;
 

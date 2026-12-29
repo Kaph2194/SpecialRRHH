@@ -97,6 +97,14 @@ function abrirExportNomina() {
   sel.innerHTML = enPeriodos().map(p => `<option value="${p.k}" data-d="${p.desde}" data-h="${p.hasta}">${escH(p.t)}</option>`).join('')
     + '<option value="otro">Otro rango…</option>';
   enAplicarPeriodo();
+  // Si la vista está filtrada por un período, el Excel arranca con ese período
+  const rf = typeof ffRangoActual === 'function' ? ffRangoActual() : null;
+  if (rf) {
+    const igual = [...sel.options].find(o => o.dataset.d === rf.desde && o.dataset.h === rf.hasta);
+    sel.value = igual ? igual.value : 'otro';
+    document.getElementById('en-desde').value = rf.desde;
+    document.getElementById('en-hasta').value = rf.hasta;
+  }
   openModal('modal-export-nomina');
 }
 function enAplicarPeriodo() {

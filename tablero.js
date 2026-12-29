@@ -226,7 +226,7 @@ function tbAsegurarContenedor(viewId, tbodyId, kanbanId, toggleId, onchange, act
 function tbRenderKanbanPermisos() {
   const kb = tbAsegurarContenedor('view-permisos-admin', 'permisos-admin-tbody', 'permisos-kanban', 'permisos-vista-toggle', 'tbSetVistaPerm', TB_VISTA_PERM);
   if (!kb || TB_VISTA_PERM !== 'kanban') return;
-  const vis = SC.permisos.filter(p => tbVis(p.empId));
+  const vis = SC.permisos.filter(p => tbVis(p.empId) && (typeof ffEnPeriodo !== 'function' || ffEnPeriodo('permisos', p.inicio, p.fin || p.inicio)));
   const card = p => {
     const chips = [{ t: p.esPorHoras ? `${p.dias || 0} h` : `${p.dias || 0} d` }];
     if (p.status === 'pendiente' && p.aclaraciones?.length && p.aclaraciones[p.aclaraciones.length - 1].tipo === 'respuesta') chips.push({ t: '↩️ Respondió', c: 'blue' });
