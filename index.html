@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Special Car · HR Platform</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@400;600;700;900&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<!-- Se cargan en paralelo y no bloquean la apertura: solo se usan al abrir un PDF o generar un Excel -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <link rel="icon" href="assets/specialcar.png" style="width:52px;height:52px;object-fit:contain;border-radius:8px">
@@ -3128,9 +3129,9 @@ function handlePermDrop(e) {
 }
 </script>
 
-<script src="app.js?v=64"></script>
+<script src="app.js?v=65"></script>
 <script src="periodos.js?v=2"></script>
-<script src="ficha_empleado.js?v=4"></script>
+<script src="ficha_empleado.js?v=5"></script>
 <script src="accesos_area.js?v=3"></script>
 <script src="hseq.js?v=6"></script>
 <script src="hseq_sst.js?v=1"></script>

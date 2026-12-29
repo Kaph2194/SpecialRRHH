@@ -41,7 +41,7 @@ const FE_CAMPOS = [
 const feVacio = v => v === null || v === undefined || String(v).trim() === '' || v === 0 || v === '0';
 
 function fichaCompletitud(emp) {
-  const faltan = FE_CAMPOS.filter(c => feVacio(emp[c.k]));
+  const faltan = FE_CAMPOS.filter(c => feVacio(c.k === 'fotoData' ? (emp.fotoData || emp.fotoVersion) : emp[c.k]));
   const alertas = [];
   const email = String(emp.email || '').trim();
   if (email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) alertas.push('El correo no tiene un formato válido');
@@ -346,10 +346,12 @@ async function fichaGuardarFoto(file, empId = SC.user?.empId) {
   if (file.size > 15 * 1024 * 1024) { showNotif('La imagen es muy pesada (máx. 15 MB)', 'error'); return false; }
   let data;
   try { data = await feReducirImagen(file); } catch (e) { showNotif(e.message, 'error'); return false; }
-  const r = await sbFetch('empleados', 'PATCH', { foto_data: data }, `?id=eq.${encodeURIComponent(empId)}`);
+  const r = await sbFetch('empleados', 'PATCH', { foto_data: data }, `?id=eq.${encodeURIComponent(empId)}&select=foto_version`, { 'Prefer': 'return=representation' });
   if (r === null) return false;
   const emp = SC.empleados.find(x => x.id === empId);
-  if (emp) emp.fotoData = data;
+  const version = (Array.isArray(r) && r[0]?.foto_version) || new Date().toISOString();
+  if (emp) { emp.fotoData = data; emp.fotoVersion = version; }
+  if (typeof fotosActualizarCache === 'function') fotosActualizarCache(empId, data, version);
   return true;
 }
 // RRHH sube la foto de un colaborador desde su ficha
@@ -368,7 +370,7 @@ function fichaSubirFotoRRHH(empId) {
 function fichaRevisarFoto() {
   const empId = SC.user?.empId; if (!empId) return false;
   const emp = SC.empleados.find(e => e.id === empId);
-  if (!emp || emp.status === 'retirado' || emp.fotoData) return false;
+  if (!emp || emp.status === 'retirado' || emp.fotoData || emp.fotoVersion) return false;
   if (document.getElementById('modal-fe-foto')?.classList.contains('open')) return true;
   feModal('modal-fe-foto', '📷 Sube tu foto de perfil', `
     <div class="info-box" style="font-size:13px;margin-bottom:12px">Para continuar, sube una foto tuya reciente, de frente y con buena luz.
