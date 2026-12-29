@@ -196,7 +196,11 @@ async function handleFotoUpload(e) {
   };
 })();
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// pdf.js se carga con defer: se configura cuando termine de llegar
+(function configurarPdfJs() {
+  const fijar = () => { if (window.pdfjsLib?.GlobalWorkerOptions) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; };
+  if (window.pdfjsLib) fijar(); else window.addEventListener('DOMContentLoaded', fijar);
+})();
 
 // ─── USERS & ROLES ───────────────────────────────────────
 // ═══════════════════════════════════════════════════════════
@@ -482,28 +486,52 @@ async function sbFetch(table, method='GET', body=null, filters='', extraHeaders=
 }
 
 // ─── CARGAR DATOS DESDE SUPABASE ─────────────────────────────
-async function loadFromSupabase() {
+// Columnas de empleados que se cargan al entrar: todas menos foto_data,
+// que pesa ~30 kB por persona. Las fotos llegan después, en segundo plano,
+// y quedan guardadas en el navegador (fotosCargarEnSegundoPlano).
+// Si se agrega una columna a empleados, hay que sumarla aquí.
+const EMP_COLS = 'id,name,cedula,email,phone,area_id,cargo,empresa_id,fecha_ingreso,contrato_tipo,salario,dir,status,'
+  + 'docs,contratos,nomina,extractos,fecha_retiro,created_at,eps,afp,arl,pct_arl,caja_com,fondo_ces,banco,tipo_cuenta,'
+  + 'numero_cuenta,subsidio_transporte,dotacion,area_fisica,tipo_vinculacion,vac_pendientes_importados,vac_fecha_limite,'
+  + 'motivo_retiro,fecha_nacimiento,estado_civil,num_hijos,personas_a_cargo,contacto_emergencia_nombre,'
+  + 'contacto_emergencia_tel,contacto_emergencia_parentesco,jefe_inmediato,jornada,horario,correo_corporativo,foto_version';
+
+// Una sola carga a la vez: si ya hay una en curso, se reutiliza
+let _cargaEnCurso = null;
+function loadFromSupabase() {
+  if (_cargaEnCurso) return _cargaEnCurso;
+  _cargaEnCurso = _loadFromSupabase().finally(() => { _cargaEnCurso = null; });
+  return _cargaEnCurso;
+}
+async function _loadFromSupabase() {
   if (!SB_URL) { return false; }
 
   showLoadingBanner('Cargando datos desde Supabase...');
 
   try {
-    // Cargar cada tabla individualmente para que un error en una no bloquee las demás
-    const emps  = await sbFetch('empleados',      'GET', null, '?select=*&order=created_at.asc');
-    const perms = await sbFetch('permisos',        'GET', null, '?select=*&order=created_at.asc');
-    const incaps= await sbFetch('incapacidades',   'GET', null, '?select=*&order=created_at.asc');
-    const vacs  = await sbFetch('vacaciones',      'GET', null, '?select=*&order=created_at.asc');
-    const discs = await sbFetch('disciplinarios',  'GET', null, '?select=*&order=created_at.asc');
-    const cands = await sbFetch('candidatos',      'GET', null, '?select=*&order=created_at.asc');
-    const bod   = await sbFetch('bodega',          'GET', null, '?select=*&order=created_at.asc');
-    const novsA = await sbFetch('novedades_area',  'GET', null, '?select=*&order=created_at.asc');
-    const nomF  = await sbFetch('nomina_formatos', 'GET', null, '?select=*&order=created_at.asc');
-    const desc_ = await sbFetch('descuentos',      'GET', null, '?select=*&order=created_at.asc');
-    const den_  = await sbFetch('denuncias',       'GET', null, '?select=*&order=created_at.asc');
-    const hor_  = await sbFetch('horarios',        'GET', null, '?select=*');
-    const sce_  = await sbFetch('solicitudes_certificados','GET', null, '?select=*&order=created_at.asc');
-    const sca_  = await sbFetch('solicitudes_cambio','GET', null, '?select=*&order=created_at.asc');
-    const rtr_  = await sbFetch('retroalimentaciones','GET', null, '?select=*&order=created_at.asc');
+    // Todas las tablas a la vez (antes iban una tras otra). Cada una por
+    // separado: un error en una no bloquea las demás.
+    const ord = '&order=created_at.asc';
+    let [emps, perms, incaps, vacs, discs, cands, bod, novsA, nomF, desc_, den_, hor_, sce_, sca_, rtr_] = await Promise.all([
+      sbFetch('empleados',      'GET', null, `?select=${EMP_COLS}${ord}`),
+      sbFetch('permisos',        'GET', null, '?select=*' + ord),
+      sbFetch('incapacidades',   'GET', null, '?select=*' + ord),
+      sbFetch('vacaciones',      'GET', null, '?select=*' + ord),
+      sbFetch('disciplinarios',  'GET', null, '?select=*' + ord),
+      sbFetch('candidatos',      'GET', null, '?select=*' + ord),
+      sbFetch('bodega',          'GET', null, '?select=*' + ord),
+      sbFetch('novedades_area',  'GET', null, '?select=*' + ord),
+      // Sin el archivo: se descarga solo cuando alguien lo pide
+      sbFetch('nomina_formatos', 'GET', null, '?select=id,periodo,file_name,drive_url,subido_por,rol,area_nombre,fecha,created_at' + ord),
+      sbFetch('descuentos',      'GET', null, '?select=*' + ord),
+      sbFetch('denuncias',       'GET', null, '?select=*' + ord),
+      sbFetch('horarios',        'GET', null, '?select=*'),
+      sbFetch('solicitudes_certificados','GET', null, '?select=*' + ord),
+      sbFetch('solicitudes_cambio','GET', null, '?select=*' + ord),
+      sbFetch('retroalimentaciones','GET', null, '?select=*' + ord),
+    ]);
+    // Respaldo: si la columna foto_version aún no existe, cargar como antes
+    if (emps === null) emps = await sbFetch('empleados', 'GET', null, '?select=*' + ord);
 
     // Si empleados respondió (aunque sea vacío), Supabase está OK
     if (emps !== null) {
@@ -537,17 +565,14 @@ async function loadFromSupabase() {
       SB_OK = true;
       // Módulo HSEQ / capacitaciones (hseq.js). Si el archivo o las tablas
       // no están disponibles, el resto del sistema sigue funcionando igual.
-      if (typeof cargarHSEQDesdeSupabase === 'function') {
-        try { await cargarHSEQDesdeSupabase(); } catch(e) { console.warn('HSEQ:', e.message); }
-      }
-      // Buzón de sugerencias y peticiones (buzon.js)
-      if (typeof cargarBuzonDesdeSupabase === 'function') {
-        try { await cargarBuzonDesdeSupabase(); } catch(e) { console.warn('Buzón:', e.message); }
-      }
-      // Solicitudes de restablecimiento de contraseña (password.js)
-      if (typeof cargarSolicitudesPassword === 'function') {
-        try { await cargarSolicitudesPassword(); } catch(e) { console.warn('Contraseñas:', e.message); }
-      }
+      // Buzón (buzon.js) y solicitudes de contraseña (password.js): todo a la vez
+      const extra = (nombre, fn) => typeof fn === 'function'
+        ? Promise.resolve().then(fn).catch(e => console.warn(nombre + ':', e?.message || e)) : null;
+      await Promise.all([
+        extra('HSEQ', typeof cargarHSEQDesdeSupabase === 'function' ? cargarHSEQDesdeSupabase : null),
+        extra('Buzón', typeof cargarBuzonDesdeSupabase === 'function' ? cargarBuzonDesdeSupabase : null),
+        extra('Contraseñas', typeof cargarSolicitudesPassword === 'function' ? cargarSolicitudesPassword : null),
+      ]);
       hideLoadingBanner();
       console.log('✅ Supabase OK —', SC.empleados.length, 'empleados cargados');
       // Reconstruir usuarios de empleados en memoria
@@ -588,6 +613,92 @@ async function loadFromSupabase() {
   return false;
 }
 
+// ─── FOTOS EN SEGUNDO PLANO ──────────────────────────────────
+// Las fotos no viajan con la lista de empleados. Después de abrir el
+// tablero se traen solo las que faltan o cambiaron (foto_version) y se
+// guardan en el navegador, así que cada foto se descarga una sola vez.
+const FOTOS_DB = 'sc_fotos', FOTOS_STORE = 'fotos';
+function fotosAbrirDB() {
+  return new Promise((res) => {
+    try {
+      const rq = indexedDB.open(FOTOS_DB, 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore(FOTOS_STORE);
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+function fotosLeerTodas(db) {
+  return new Promise((res) => {
+    if (!db) return res({});
+    try {
+      const out = {}; const tx = db.transaction(FOTOS_STORE, 'readonly');
+      const cur = tx.objectStore(FOTOS_STORE).openCursor();
+      cur.onsuccess = () => { const c = cur.result; if (c) { out[c.key] = c.value; c.continue(); } else res(out); };
+      cur.onerror = () => res(out);
+    } catch (e) { res({}); }
+  });
+}
+function fotosGuardar(db, filas) {
+  if (!db || !filas.length) return;
+  try { const st = db.transaction(FOTOS_STORE, 'readwrite').objectStore(FOTOS_STORE); filas.forEach(([k, v]) => st.put(v, k)); } catch (e) {}
+}
+// Pinta la foto en los avatares que ya estén en pantalla
+function fotosRefrescarVista(ids) {
+  if (!ids.size) return;
+  if (document.querySelector('.modal-overlay.open')) return;   // no interrumpir formularios abiertos
+  const v = SC.currentView;
+  try {
+    if (v === 'empleados' && typeof renderEmpleados === 'function') renderEmpleados();
+    else if (v === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+  } catch (e) {}
+  const yo = SC.empleados.find(e => e.id === SC.user?.empId);
+  const av = document.getElementById('sf-avatar');
+  if (yo?.fotoData && av && ids.has(yo.id)) av.innerHTML = `<img src="${yo.fotoData}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
+}
+let _fotosCargando = false;
+async function fotosCargarEnSegundoPlano() {
+  if (_fotosCargando || !SB_OK) return;
+  const conFoto = SC.empleados.filter(e => e.fotoVersion && e.fotoData === undefined);
+  const sinFoto = SC.empleados.filter(e => !e.fotoVersion && e.fotoData === undefined);
+  sinFoto.forEach(e => { e.fotoData = null; });
+  if (!conFoto.length) return;
+  _fotosCargando = true;
+  try {
+    const db = await fotosAbrirDB();
+    const cache = await fotosLeerTodas(db);
+    const pintadas = new Set(), faltan = [];
+    conFoto.forEach(e => {
+      const c = cache[e.id];
+      if (c && c.v === e.fotoVersion && c.d) { e.fotoData = c.d; pintadas.add(e.id); }
+      else faltan.push(e);
+    });
+    if (pintadas.size) fotosRefrescarVista(pintadas);
+    // Las que faltan: de a 20 por consulta
+    for (let i = 0; i < faltan.length; i += 20) {
+      const lote = faltan.slice(i, i + 20);
+      const ids = lote.map(e => `"${String(e.id).replace(/"/g, '')}"`).join(',');
+      const r = await sbFetch('empleados', 'GET', null, `?select=id,foto_data,foto_version&id=in.(${encodeURIComponent(ids)})`);
+      if (!r) break;
+      const nuevas = new Set(), guardar = [];
+      r.forEach(f => {
+        const e = SC.empleados.find(x => x.id === f.id); if (!e) return;
+        e.fotoData = f.foto_data || null; e.fotoVersion = f.foto_version || e.fotoVersion;
+        if (f.foto_data) { nuevas.add(e.id); guardar.push([e.id, { v: f.foto_version, d: f.foto_data }]); }
+      });
+      fotosGuardar(db, guardar);
+      fotosRefrescarVista(nuevas);
+    }
+  } catch (e) { console.warn('Fotos:', e?.message || e); }
+  finally { _fotosCargando = false; }
+}
+window.fotosCargarEnSegundoPlano = fotosCargarEnSegundoPlano;
+// Al guardar una foto nueva: queda en el caché con su versión
+function fotosActualizarCache(empId, data, version) {
+  fotosAbrirDB().then(db => fotosGuardar(db, [[empId, { v: version, d: data }]]));
+}
+window.fotosActualizarCache = fotosActualizarCache;
+
 // ─── MAPEADORES DB → SC ───────────────────────────────────────
 function dbToEmp(r) {
   return {
@@ -603,7 +714,9 @@ function dbToEmp(r) {
     nomina: r.nomina||[], extractos: r.extractos||[],
     fechaRetiro: r.fecha_retiro||null,
     motivoRetiro: r.motivo_retiro||'',
-    fotoData: r.foto_data||null,
+    // Foto: si la fila trae foto_data se usa; si no, llega luego desde el caché
+    ...('foto_data' in r ? { fotoData: r.foto_data || null } : {}),
+    fotoVersion: r.foto_version || null,
     // docs: el campo jsonb en Supabase ya contiene driveFileId y driveUrl por doc
     // Seguridad Social
     eps:             r.eps||'',
@@ -738,7 +851,6 @@ async function sbSaveEmpleado(emp) {
     extractos: (emp.extractos||[]).map(e => { const x={...e}; delete x.fileData; return x; }),
     fecha_retiro: emp.fechaRetiro||null,
     motivo_retiro: emp.status === 'retirado' ? (emp.motivoRetiro||null) : null,
-    foto_data:    emp.fotoData||null,
     eps:           emp.eps||null,
     afp:           emp.afp||null,
     arl:           emp.arl||null,
@@ -756,6 +868,8 @@ async function sbSaveEmpleado(emp) {
     vac_fecha_limite:            emp.vacFechaLimite||null,
   };
   if (emp.correoCorporativo !== undefined) row.correo_corporativo = emp.correoCorporativo || null;
+  // La foto se carga en segundo plano: solo se envía si ya se conoce
+  if (emp.fotoData !== undefined) row.foto_data = emp.fotoData || null;
   // UPSERT — inserta o actualiza en un solo request
   await sbFetch('empleados', 'POST', row, '', { 'Prefer': 'resolution=merge-duplicates,return=minimal' });
 }
@@ -950,8 +1064,9 @@ async function init() {
   SC.novedadesArea  = JSON.parse(localStorage.getItem('sc_novedades_area')||'[]');
   SC.denuncias      = JSON.parse(localStorage.getItem('sc_denuncias')||'[]');
 
-  // Intentar cargar datos dinámicos desde Supabase
-  const sbLoaded = await loadFromSupabase();
+  // Los datos se cargan al iniciar sesión (o al restaurarla): sin sesión,
+  // las reglas de seguridad no devuelven nada y solo se perdía tiempo.
+  const sbLoaded = false;
 
   if (!sbLoaded) {
     // Sin Supabase: iniciar con datos vacíos
@@ -11339,6 +11454,7 @@ function dbToNomFormato(r) {
   return {
     id: r.id, periodo: r.periodo, fileName: r.file_name || '',
     fileData: r.file_data || null, driveUrl: r.drive_url || null,
+    tieneArchivo: !!(r.file_data || (!r.drive_url && r.file_name)),
     subidoPor: r.subido_por || '', rol: r.rol || '',
     areaNombre: r.area_nombre || '', fecha: r.fecha || '',
   };
@@ -11370,7 +11486,7 @@ function renderNominaFormatos() {
   [...SC.nominaFormatos].sort((a,b)=> (b.periodo||'').localeCompare(a.periodo||'')).forEach(f => {
     const link = f.driveUrl
       ? `<a href="${f.driveUrl}" target="_blank" class="btn btn-ghost btn-sm">📄 Ver en Drive</a>`
-      : (f.fileData ? `<button class="btn btn-ghost btn-sm" onclick="descargarNomFormato('${f.id}')">⬇ Descargar</button>` : '—');
+      : ((f.fileData || f.tieneArchivo) ? `<button class="btn btn-ghost btn-sm" onclick="descargarNomFormato('${f.id}')">⬇ Descargar</button>` : '—');
     tb.insertAdjacentHTML('beforeend', `
       <tr>
         <td><strong>${f.periodo||'—'}</strong></td>
@@ -11432,9 +11548,15 @@ function saveNominaFormato() {
   reader.readAsDataURL(file);
 }
 
-function descargarNomFormato(id) {
+async function descargarNomFormato(id) {
   const f = SC.nominaFormatos.find(x => x.id === id);
-  if (!f?.fileData) return;
+  if (!f) return;
+  if (!f.fileData) {
+    showNotif('⏳ Descargando el formato…');
+    const r = await sbFetch('nomina_formatos', 'GET', null, `?select=file_data&id=eq.${encodeURIComponent(id)}`);
+    f.fileData = r?.[0]?.file_data || null;
+    if (!f.fileData) { showNotif('El formato no tiene archivo guardado', 'error'); return; }
+  }
   const a = document.createElement('a');
   a.href = f.fileData; a.download = f.fileName || ('Nomina_'+f.periodo);
   document.body.appendChild(a); a.click(); a.remove();
@@ -11797,6 +11919,7 @@ async function loginConAuth(usuarioTxt, password, errorElId) {
   if (errEl) errEl.style.display = 'none';
   registrarAuditoria('login', 'sesion', perfil.id, perfil.roleName);
   startApp();
+  setTimeout(() => { if (typeof fotosCargarEnSegundoPlano === 'function') fotosCargarEnSegundoPlano(); }, 800);
   // Contraseña temporal asignada por RRHH: hay que cambiarla ya
   if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
   cargarAreasDB();
@@ -11819,6 +11942,7 @@ async function restaurarSesionAuth() {
     if (!perfil) { guardarSesion(null); return false; }
     SC.user = perfil;
     startApp();
+  setTimeout(() => { if (typeof fotosCargarEnSegundoPlano === 'function') fotosCargarEnSegundoPlano(); }, 800);
     if (typeof cargarPerfilesCargoDB === 'function') cargarPerfilesCargoDB();
     cargarAreasDB();
     if (typeof aaCargarCompartidos === 'function') aaCargarCompartidos();
